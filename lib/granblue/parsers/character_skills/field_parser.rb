@@ -74,7 +74,8 @@ module Granblue
         def display_description(text)
           return if text.blank?
 
-          result = text.gsub(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/, '\\1') # [[Page|Text]] / [[Page]] -> Text/Page
+          result = text.gsub(/\[\[(?:File|Image):[^\]]*\]\]/i, '')       # [[File:x.png|25px|link=]] embeds
+                       .gsub(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/, '\\1') # [[Page|Text]] / [[Page]] -> Text/Page
           # Collapse {{status|Name|…}} / {{tt|Display|…}} to their first arg,
           # repeating so nested templates unwind innermost-first.
           loop do
@@ -87,6 +88,7 @@ module Granblue
           result.gsub(/\{\{[^{}]*\}\}/, '') # drop any remaining flat template
                 .gsub(/[{}]{2,}/, '')       # orphaned braces from unbalanced nesting
                 .gsub(/[^\S\n]{2,}/, ' ')
+                .gsub(/^[^\S\n]+/, '')      # indentation left where a line began with an embed
                 .strip
                 .presence
         end

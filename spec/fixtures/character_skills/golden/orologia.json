@@ -924,7 +924,7 @@
         {
           "name_en": "Cras Es Noster",
           "name_jp": null,
-          "description_en": "When Causal Intervention reaches 4:\nEnd cooldown for .\nWhen Causal Intervention is 4:\n activates every 5 turns.",
+          "description_en": "When Causal Intervention reaches 4:\nEnd cooldown for .\nWhen Causal Intervention is 4:\nactivates every 5 turns.",
           "description_jp": null,
           "variant_role": "base",
           "ordinal": 1,
@@ -1005,7 +1005,7 @@
         {
           "name_en": "Living Our Best Lives, Together",
           "name_jp": null,
-          "description_en": "20% hit to max HP and 20% hit to debuff resistance.\nUpon MC's normal attacks while Mysticus Candor is in effect:\nActivate .\nWhen an ally is below 25% HP at end of turn:\nSet Dark allies' HP to full and remove all debuffs.\n All Dark allies gain DEF Boosted (Can't be removed).\n(Consumes Living Our Best Lives, Together.)",
+          "description_en": "20% hit to max HP and 20% hit to debuff resistance.\nUpon MC's normal attacks while Mysticus Candor is in effect:\nActivate .\nWhen an ally is below 25% HP at end of turn:\nSet Dark allies' HP to full and remove all debuffs.\nAll Dark allies gain DEF Boosted (Can't be removed).\n(Consumes Living Our Best Lives, Together.)",
           "description_jp": null,
           "variant_role": "base",
           "ordinal": 1,
