@@ -46,6 +46,12 @@ module Granblue
       STOP_MARKERS = /フレーバーテキスト|加入方法|上限解放素材|リミットボーナス/
       # PukiWiki's text for an attached image that hasn't been uploaded (a skill icon).
       MISSING_ATTACHMENT = '[添付]'
+      # Link abilities share one rowspanned 使用間隔 cell (3ターン(リンクアビリティ)), but
+      # each is its own skill.
+      LINK_ABILITY = 'リンクアビリティ'
+      # An upgraded skill's own row: its base's name with + or ++ (ノーブルブラッド++), or
+      # with a ・-joined word (エメス → エメス・ファミリア, one slot in game).
+      UPGRADE_SUFFIX = /\A(?:\+{1,2}|・\S+)\z/
 
       # A data row: its own cells' text, and the row with rowspanned cells from the rows
       # above filled in (inherited: the indexes that came from above).
@@ -98,7 +104,9 @@ module Granblue
         elsif cells.include?(NAME_COLUMN)
           label = header_section(cells) || @titled
           newer = cells.exclude?(DURATION_COLUMN)
-          start_section(label, label && column_count(cells), newer: newer, positions: newer ? positions(cells) : COLUMNS)
+          # An older header without +Lv (Yuni) is read by its names too.
+          by_name = newer || cells.exclude?('+Lv')
+          start_section(label, label && column_count(cells), newer: newer, positions: by_name ? positions(cells) : COLUMNS)
         elsif cells.join.match?(STOP_MARKERS)
           start_section(nil, nil)
         else
@@ -114,6 +122,7 @@ module Granblue
         @newer = newer
         @positions = positions
         @base_levels = nil
+        @slot_name = nil
       end
 
       # { column name => position in a data row }, counted from 名称.
@@ -188,13 +197,30 @@ module Granblue
 
       def ability_entry(row)
         entry = { name_jp: row.cells.first, effect_jp: row.cells.last, image_id: skill_image_id(row.images) }
-        starts = @newer ? starts_skill?(row) : row.cells.size >= OLDER_ABILITY_COLUMNS
-        if starts || row.cells.size >= (@newer ? @columns.to_i : OLDER_ABILITY_COLUMNS)
+        starts = (@newer ? starts_skill?(row) : starts_older_skill?(row)) && !upgrade?(row)
+        @slot_name = row.cells.first if starts
+        if starts || row.cells.size >= @columns.to_i
           entry[:unlock_level] = level_value(at(row, '習得Lv'))
           entry[:enhance_levels] = enhance_levels(at(row, '+Lv'))
         end
         entry[:cooldown] = cooldown_value(at(row, '使用間隔')) if starts
         entry
+      end
+
+      # An older page's row with every column (usually six), or a link ability's row
+      # (its own 習得Lv, under a shared link-ability 使用間隔).
+      def starts_older_skill?(row)
+        columns = @columns || OLDER_ABILITY_COLUMNS
+        return true if row.cells.size >= columns
+
+        row.filled.size >= columns && row.inherited.include?(@positions['使用間隔']) &&
+          row.inherited.exclude?(@positions['習得Lv']) && at(row, '使用間隔').to_s.include?(LINK_ABILITY)
+      end
+
+      # A row for the current slot's skill once upgraded: the same name plus a suffix.
+      def upgrade?(row)
+        name = row.cells.first
+        @slot_name.present? && name.start_with?(@slot_name) && name.delete_prefix(@slot_name).match?(UPGRADE_SUFFIX)
       end
 
       # A newer page's row with every column, its own 習得Lv, and levels other than the

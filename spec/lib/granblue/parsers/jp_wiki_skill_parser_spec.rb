@@ -88,6 +88,36 @@ RSpec.describe Granblue::Parsers::JpWikiSkillParser do
     end
   end
 
+  describe 'the older page layout' do
+    def slots(result)
+      result[:abilities].each_with_object([]) do |entry, groups|
+        groups.empty? || entry.key?(:cooldown) ? groups << [entry[:name_jp]] : groups.last << entry[:name_jp]
+      end
+    end
+
+    it 'starts a slot for each link ability under a shared 使用間隔' do
+      result = parse('levin-sisters')
+
+      expect(slots(result)).to eq([%w[アクアブレード], %w[ブレイブコンバット], %w[ヒールエボリューション], %w[トライフォース]])
+      expect(result[:abilities].pluck(:cooldown)).to eq([3, 3, 3, 9])
+    end
+
+    it "keeps an upgraded skill's ++ row in its slot" do
+      expect(slots(parse(:veight))[1]).to eq(%w[ノーブルブラッド ノーブルブラッド++])
+    end
+
+    it 'keeps a skill whose later row extends its name in its slot' do
+      expect(slots(parse(:sara)).map(&:first)).to eq(%w[マエスティティア クアドリガ エメス グラフォス・カルケル])
+    end
+
+    it 'reads columns by the header when the table has no +Lv column' do
+      result = parse(:yuni)
+
+      expect(slots(result).size).to eq(4)
+      expect(result[:abilities].pluck(:cooldown)).to eq([1, 1, 1, 1])
+    end
+  end
+
   it 'parses Wamdus and skips merged option sub-skills' do
     result = parse(:wamdus)
 

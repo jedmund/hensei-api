@@ -5,9 +5,8 @@ require 'rails_helper'
 RSpec.describe Granblue::Parsers::CharacterSkills::JpLocalizer do
   let(:character) { instance_double(Character, wiki_raw_jp: '<html>', style_swap: false, style_name_jp: nil) }
   let(:parsed_pages) { [] }
-
-  before do
-    jp = {
+  let(:jp) do
+    {
       abilities: [
         { name_jp: 'ベース', effect_jp: '効果A', cooldown: 8 },
         { name_jp: 'トランス', effect_jp: '効果B' } # transform row — no cooldown, attaches
@@ -15,6 +14,9 @@ RSpec.describe Granblue::Parsers::CharacterSkills::JpLocalizer do
       ougi: [{ name_jp: '奥義', effect_jp: '奥義効果' }],
       support: [{ name_jp: 'サポ', effect_jp: 'サポ効果' }]
     }
+  end
+
+  before do
     allow(Granblue::Parsers::JpWikiSkillParser).to receive(:new) do |page|
       parsed_pages << page.wiki_raw_jp
       instance_double(Granblue::Parsers::JpWikiSkillParser, parse: jp)
@@ -38,6 +40,35 @@ RSpec.describe Granblue::Parsers::CharacterSkills::JpLocalizer do
     described_class.new(character).apply(slots)
 
     expect(slots[0][:versions][0][:attrs][:name_jp]).to eq('既存')
+  end
+
+  describe 'a page that lists the transforms after every base ability' do
+    let(:jp) do
+      names = %w[一 二 三 一改 三改]
+      { abilities: names.map { |name| { name_jp: name, effect_jp: name, cooldown: 5 } }, ougi: [], support: [] }
+    end
+
+    def slot(position, *roles)
+      { attrs: { kind: 'ability', position: position }, versions: roles.map { |role| version(role) } }
+    end
+
+    def names(slots)
+      slots.map { |s| s[:versions].map { |v| v[:attrs][:name_jp] } }
+    end
+
+    it "gives each slot with a transform the next trailing row, in the slots' order" do
+      slots = [slot(1, 'base', 'form_alt'), slot(2, 'base'), slot(3, 'base', 'transform_alt')]
+      described_class.new(character).apply(slots)
+
+      expect(names(slots)).to eq([%w[一 一改], %w[二], %w[三 三改]])
+    end
+
+    it "leaves the trailing rows alone when they don't match the transforms one to one" do
+      slots = [slot(1, 'base', 'form_alt'), slot(2, 'base'), slot(3, 'base')]
+      described_class.new(character).apply(slots)
+
+      expect(names(slots)).to eq([%w[一 一], %w[二], %w[三]])
+    end
   end
 
   describe 'a page shared by a base character and its style shift' do
