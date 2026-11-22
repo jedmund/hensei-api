@@ -132,9 +132,9 @@
       "versions": [
         {
           "name_en": "Tiger's Prosperity",
-          "name_jp": "双虎風水(ふたごふうすい)",
+          "name_jp": "良運招虎(りょううんしょうこ)",
           "description_en": "450% Earth damage to a foe (Damage cap: ~635,000).\nGain ATK Boosted (Stackable), DEF Boosted (Stackable), and DMG Cap Boosted (Stackable).\n(Additional random buffs based on foe's Tiger Tape lvl.)",
-          "description_jp": "敵の全ての攻撃を回避/かばう効果(全体)/攻撃行動を行わない◆次のターン自分の攻撃大幅UP/必ずトリプルアタック",
+          "description_jp": "敵に土属性ダメージ/自分の攻防UP(累積)/ダメージ上限UP(累積)◆自分に対象の虎帯Lvに応じた数の強化効果を付与",
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
@@ -257,9 +257,9 @@
       "versions": [
         {
           "name_en": "Twin Tiger Feng Shui",
-          "name_jp": "戯遊絡虎(ぎゆうからこ)",
+          "name_jp": "双虎風水(ふたごふうすい)",
           "description_en": "Gain Dodge All, Substituted (All-Ally), and Twin Tiger Feng Shui.\n(Can't attack. On next turn: Gain ATK Sharply Boosted and Guaranteed TA.)",
-          "description_jp": "自分に戯遊絡虎効果◆効果中、通常攻撃とアビリティの与ダメージUP/乱撃効果/通常攻撃後に敵に8倍土属性ダメージ/銀虎Lvと金虎Lvが3の時のみ使用可能",
+          "description_jp": "敵の全ての攻撃を回避/かばう効果(全体)/攻撃行動を行わない◆次のターン自分の攻撃大幅UP/必ずトリプルアタック",
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
@@ -402,9 +402,9 @@
       "versions": [
         {
           "name_en": "High of the Tiger",
-          "name_jp": null,
+          "name_jp": "戯遊絡虎(ぎゆうからこ)",
           "description_en": "Gain High of the Tiger.\n(Can only be used when both Silver Stripes and Gold Stripes lvl are at 3. Can't be recast.)",
-          "description_jp": null,
+          "description_jp": "自分に戯遊絡虎効果◆効果中、通常攻撃とアビリティの与ダメージUP/乱撃効果/通常攻撃後に敵に8倍土属性ダメージ/銀虎Lvと金虎Lvが3の時のみ使用可能",
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
