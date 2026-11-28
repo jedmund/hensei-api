@@ -19,7 +19,9 @@ module Api
                       ],
                       owned_includes: [{ character: :character_series_records }, :awakening],
                       unowned_includes: :character_series_records,
-                      owned_filters: { race: :by_race, proficiency: :by_proficiency, gender: :by_gender },
+                      owned_filters: {
+                        race: :by_race, proficiency: :by_proficiency, gender: :by_gender, perpetuity: :by_perpetuity
+                      },
                       # Characters have two race and two proficiency columns; either may match.
                       unowned_filters: {
                         race: %i[race1 race2],
