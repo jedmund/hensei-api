@@ -18,7 +18,7 @@ module Api
         :max_level, :max_skill_level, :max_awakening_level, :max_exorcism_level,
         :release_date, :flb_date, :ulb_date, :transcendence_date,
         :wiki_en, :wiki_ja, :wiki_raw, :gamewith, :kamigame,
-        :recruits, :forged_from, :forge_chain_id, :forge_order,
+        :recruits, :forged_from, :forge_chain_id, :forge_order, :collab_event_id,
         { nicknames_en: [], nicknames_jp: [], promotions: [], awakening_ids: [],
           element_variant_ids: {}, bullet_slots: [] }
       ].freeze

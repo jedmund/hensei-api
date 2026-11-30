@@ -56,6 +56,9 @@ class Event < ApplicationRecord
   has_many :event_raids, -> { order(:position) }, dependent: :destroy, inverse_of: :event
   has_many :raids, through: :event_raids
   has_many :featured_parties, dependent: :destroy
+  # Collab-only weapons from this collab; deleting it leaves them unlinked
+  has_many :collab_weapons, class_name: 'Weapon', foreign_key: :collab_event_id, inverse_of: :collab_event,
+                            dependent: :nullify
   # Crew Guild War scores hang off these; an event with any can't be destroyed.
   has_many :crew_gw_participations, dependent: :restrict_with_error
   has_many :crews, through: :crew_gw_participations

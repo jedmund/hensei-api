@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_28_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1974,6 +1974,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_140000) do
     t.datetime "weapon_skill_built_at"
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.uuid "collab_event_id"
+    t.index ["collab_event_id"], name: "index_weapons_on_collab_event_id"
     t.index ["forge_chain_id"], name: "index_weapons_on_forge_chain_id"
     t.index ["forged_from"], name: "index_weapons_on_forged_from"
     t.index ["granblue_id"], name: "index_weapons_on_granblue_id_unique", unique: true
@@ -2205,6 +2207,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_28_140000) do
   add_foreign_key "weapon_skill_effects", "weapon_skill_versions", on_delete: :cascade
   add_foreign_key "weapon_skill_versions", "skills"
   add_foreign_key "weapon_skill_versions", "weapon_skills"
+  add_foreign_key "weapons", "events", column: "collab_event_id", on_delete: :nullify
   add_foreign_key "weapons", "weapon_series"
   add_foreign_key "weapons", "weapon_series_variants"
   add_foreign_key "wonder_effect_links", "wonder_effects"
