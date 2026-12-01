@@ -123,6 +123,22 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
       expect(response.parsed_body['spark']['pool']).to eq('legend')
     end
 
+    it 'names the gala and season from the live banner running' do
+      allow(BannerHistory::Kind).to receive(:at).and_return(pool: 'flash', season: 'summer')
+      draw(points: 10)
+
+      expect(response.parsed_body['spark']).to include('pool' => 'flash', 'season' => 'summer')
+    end
+
+    it 'fills in the pool and season of a spark that began as plain Premium' do
+      allow(BannerHistory::Kind).to receive(:at).and_return(pool: 'premium', season: nil)
+      draw(points: 10)
+      allow(BannerHistory::Kind).to receive(:at).and_return(pool: 'legend', season: nil)
+      draw(points: 11, count: 1)
+
+      expect(owner.saved_sparks.sole.pool).to eq('legend')
+    end
+
     it "puts a Classic draw on its series' pool and spark" do
       classic = { gacha: 'classic', starts: jst(starts), ends: jst(1.year.from_now), series_id: 502_041,
                   series_number: '3' }

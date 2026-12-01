@@ -19,6 +19,21 @@ module Api
       rescue Date::Error
         render json: { error: 'date must be YYYY-MM-DD' }, status: :unprocessable_content
       end
+
+      # GET /gacha/pool_on?date=YYYY-MM-DD
+      #
+      # The spark maker's pool and season for the main draw on a day (Japan
+      # time), from the banner running then (BannerHistory::Kind): a gala if
+      # one ran that day
+      def pool_on
+        date = Date.iso8601(params.require(:date).to_s)
+        kind = Rails.cache.fetch("banner-kind:#{date}", expires_in: 10.minutes) { BannerHistory::Kind.on_day(date) }
+
+        expires_in 10.minutes, public: true
+        render json: kind
+      rescue Date::Error
+        render json: { error: 'date must be YYYY-MM-DD' }, status: :unprocessable_content
+      end
     end
   end
 end
