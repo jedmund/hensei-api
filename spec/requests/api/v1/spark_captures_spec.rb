@@ -40,7 +40,7 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
       expect(response).to have_http_status(:unauthorized)
     end
 
-    it 'keeps nothing for a player who has not turned it on' do
+    it 'keeps nothing for a player who turned it off' do
       owner.update!(spark_capture: false)
       draw(points: 10)
 

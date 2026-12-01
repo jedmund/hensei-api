@@ -39,8 +39,8 @@ module Api
 
       private
 
-      # The player turns this on in the extension or on the site; until then
-      # nothing they draw is kept. The extension drops what this refuses.
+      # On unless the player turned it off in the extension or on the site.
+      # The extension drops what this refuses.
       def require_spark_capture
         return if current_user.spark_capture?
 
