@@ -16,6 +16,10 @@ class Weapon < ApplicationRecord
   source_attribute :game_raw_en, fetched_at: :game_raw_en_fetched_at, filter: Granblue::GamePayload.method(:sanitize_item)
   source_attribute :game_raw_jp, fetched_at: :game_raw_jp_fetched_at, filter: Granblue::GamePayload.method(:sanitize_item)
 
+  # Only Collab-only weapons belong to a collab; the editor hides the field for
+  # the rest, but a hidden field's old value can still arrive
+  before_validation :clear_collab_event, unless: :collab_only?
+
   # Skill build: a new page, or a change to the page or its title, queues WeaponSkills::BuildJob
   # once the save commits. Every writer of a weapon's page saves the weapon (editor import, wiki
   # fetch, SourceStore::Fetcher). Bulk work skips it with Weapon.without_skill_build { ... }; the
@@ -82,6 +86,8 @@ class Weapon < ApplicationRecord
                                    inverse_of: false
   belongs_to :base_weapon, class_name: 'Weapon', primary_key: :granblue_id, foreign_key: :forged_from, optional: true,
                            inverse_of: false
+  # The collab a Collab-only weapon belongs to; only that collab's gacha draws it
+  belongs_to :collab_event, class_name: 'Event', optional: true, inverse_of: :collab_weapons
   # Every weapon sharing the chain id, this one included, so a restrict would
   # block deleting any chain member; the others are left as they are.
   has_many :forge_chain_weapons, class_name: 'Weapon', primary_key: :forge_chain_id, foreign_key: :forge_chain_id,
@@ -287,11 +293,27 @@ class Weapon < ApplicationRecord
   end
 
   validate :element_variant_ids_format
+  validate :collab_event_is_collab
 
   def element_variant_ids_format
     return if self.class.valid_element_variant_ids?(element_variant_ids)
 
     errors.add(:element_variant_ids, 'must map element ids (0-6) to 10-digit weapon ids')
+  end
+
+  # Collab is the weapon's only promotion: drawn only on its own collab's gacha
+  def collab_only?
+    promotions == [GranblueEnums::PROMOTIONS[:Collab]]
+  end
+
+  def collab_event_is_collab
+    return if collab_event.nil? || collab_event.collab?
+
+    errors.add(:collab_event_id, 'must be a collab event')
+  end
+
+  def clear_collab_event
+    self.collab_event = nil
   end
 
   # Validation to prevent circular forge chains

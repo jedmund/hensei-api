@@ -34,12 +34,15 @@ class SavedSpark < ApplicationRecord
   EARLIEST_DATE = Date.new(2014, 3, 10)
 
   belongs_to :user
+  # The collab a Collab-pool spark was drawn on
+  belongs_to :collab_event, class_name: 'Event', optional: true, inverse_of: :collab_sparks
 
   validates :spark_date, presence: true
   validates :draws, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_DRAWS }
   validates :pool, inclusion: { in: POOLS }, allow_nil: true
   validates :season, inclusion: { in: SEASONS }, allow_nil: true
   validate :season_fits_pool
+  validate :collab_event_fits_pool
   validate :pool_open_on_spark_date
   validate :spark_date_in_range
   validate :items_valid
@@ -71,6 +74,14 @@ class SavedSpark < ApplicationRecord
 
   def season_fits_pool
     errors.add(:season, 'is not offered on that pool') if season && SEASONLESS_POOLS.include?(pool)
+  end
+
+  # Only a Collab-pool spark names a collab, and it must be a collab event
+  def collab_event_fits_pool
+    return if collab_event_id.nil?
+    return errors.add(:collab_event_id, 'is only offered on the Collab pool') unless pool == 'collab'
+
+    errors.add(:collab_event_id, 'must be a collab event') unless collab_event&.collab?
   end
 
   def pool_open_on_spark_date

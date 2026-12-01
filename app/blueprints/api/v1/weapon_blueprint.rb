@@ -209,6 +209,17 @@ module Api
 
         fields :gamewith, :kamigame
 
+        # The collab a Collab-only weapon belongs to
+        field :collab_event do |w|
+          next nil if w.collab_event.blank?
+
+          {
+            id: w.collab_event.id,
+            name: { en: w.collab_event.name_en, ja: w.collab_event.name_jp },
+            starts_at: w.collab_event.starts_at
+          }
+        end
+
         field :forge_chain do |w|
           next nil if w.forge_chain_id.blank?
 

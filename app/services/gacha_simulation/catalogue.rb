@@ -51,29 +51,44 @@ module GachaSimulation
           'season' => character.season, 'series' => series.presence || character.series }
       end
 
+      # The collab whose gacha draws a collab-only weapon, so the spark maker
+      # can offer one collab's items at a time
+      def collab(event)
+        { 'id' => event.id, 'name' => { 'en' => event.name_en, 'ja' => event.name_jp },
+          'starts_at' => event.starts_at&.iso8601 }
+      end
+
       def load_items
         ApplicationRecord.transaction(isolation: :repeatable_read) do
           # Style Shift rows share their base character's granblue_id; the weapon
           # recruits the base character
           characters = Character.where(style_swap: false).includes(:character_series_records).group_by(&:granblue_id)
+          collabs = Event.collab.approved.index_by(&:id)
           [Weapon, Summon].flat_map do |model|
             fields = %i[id granblue_id name_en name_jp rarity element promotions release_date]
-            fields << :recruits if model == Weapon
+            fields += %i[recruits collab_event_id] if model == Weapon
             model.where(rarity: [1, 2, 3]).pluck(*fields).map do |row|
-              id, game_id, en, jp, rarity, element, promotions, release_date, recruits = row
+              recruits = row[8]
+              collab_id = row[9]
               matches = characters[recruits] || []
-              { 'identity' => "#{model.name}:#{id}", 'drawable_type' => model.name, 'drawable_id' => id,
-                'granblue_id' => game_id, 'name' => { 'en' => en, 'ja' => jp }, 'rarity' => rarity,
-                'element' => element, 'promotions' => (promotions || []).sort, 'release_date' => release_date&.iso8601,
-                'category' => if model == Summon
-                                'summon'
-                              else
-                                (recruits.present? ? 'characterWeapon' : 'weapon')
-                              end,
-                'recruits' => (recruit(matches.first) if matches.size == 1) }
+              item(model, row).merge('recruits' => (recruit(matches.first) if matches.size == 1),
+                                     'collab' => (collab(collabs[collab_id]) if collabs[collab_id]))
             end
           end
         end
+      end
+
+      # An item's own fields, from its plucked row
+      def item(model, row)
+        id, game_id, en, jp, rarity, element, promotions, release_date, recruits = row
+        category = if model == Summon then 'summon'
+                   elsif recruits.present? then 'characterWeapon'
+                   else 'weapon'
+                   end
+        { 'identity' => "#{model.name}:#{id}", 'drawable_type' => model.name, 'drawable_id' => id,
+          'granblue_id' => game_id, 'name' => { 'en' => en, 'ja' => jp }, 'rarity' => rarity,
+          'element' => element, 'promotions' => (promotions || []).sort, 'release_date' => release_date&.iso8601,
+          'category' => category }
       end
     end
   end
