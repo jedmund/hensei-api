@@ -52,20 +52,14 @@ module SparkCapture
       gacha == 'classic'
     end
 
-    # The spark maker's pool for a draw at `time`. Premium, Flash Gala and
-    # Legend Festival look alike in the game's responses, so the gala comes
-    # from banner history; it may not have been imported yet, so this is asked
-    # again on every draw while the spark is in progress.
-    def pool_at(time)
-      return CLASSIC_POOLS[series_number] if classic?
-      return 'collab' if collaboration
+    # The spark maker's pool and season for a draw at `time`. Premium, Flash
+    # Gala and Legend Festival look alike in the game's responses, so they
+    # come from the banner running then (BannerHistory::Kind)
+    def kind_at(time)
+      return { pool: CLASSIC_POOLS[series_number], season: nil } if classic?
+      return { pool: 'collab', season: nil } if collaboration
 
-      gala = HistoricalBanner.on_day(time.in_time_zone(ZONE).to_date)
-                             .where(pool: %w[flash legend])
-                             .where(starts_at: ..time)
-                             .order(starts_at: :desc)
-                             .pick(:pool)
-      gala || 'premium'
+      BannerHistory::Kind.at(time)
     end
 
     # The collab running at `time`, for a Collab-pool spark

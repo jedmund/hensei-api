@@ -14,13 +14,15 @@ module SparkCapture
     end
 
     def build(user, window, observed_at, draws)
+      kind = window.kind_at(observed_at)
       user.saved_sparks.create!(
         game_spark_key: window.key,
         game_spark_ends_at: window.ends_at,
         # A Premium-type window is the banner's own; Classic runs a year, so
         # its spark is dated by its first draw
         spark_date: (window.classic? ? observed_at : window.starts_at).in_time_zone(Window::ZONE).to_date,
-        pool: window.pool_at(observed_at),
+        pool: kind[:pool],
+        season: kind[:season],
         collab_event: window.collab_event_at(observed_at),
         draws: draws.clamp(1, SavedSpark::MAX_DRAWS)
       )
