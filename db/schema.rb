@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1315,6 +1315,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.jsonb "sparked_marks", default: [], null: false
+    t.uuid "collab_event_id"
+    t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
     t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"
   end
 
@@ -2180,6 +2182,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_120000) do
   add_foreign_key "playlist_parties", "playlists"
   add_foreign_key "playlists", "users"
   add_foreign_key "raids", "raid_groups", column: "group_id", name: "raids_group_id_fkey"
+  add_foreign_key "saved_sparks", "events", column: "collab_event_id", on_delete: :nullify
   add_foreign_key "saved_sparks", "users", on_delete: :cascade
   add_foreign_key "skill_effects", "character_skill_versions"
   add_foreign_key "skill_effects", "statuses"

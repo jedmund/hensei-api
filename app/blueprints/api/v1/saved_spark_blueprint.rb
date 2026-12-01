@@ -9,7 +9,7 @@ module Api
         spark.spark_date&.iso8601
       end
 
-      fields :draws, :pool, :season, :characters, :moons, :summons
+      fields :draws, :pool, :season, :collab_event_id, :characters, :moons, :summons
 
       field :sparked_marks, &:sparked_marks
 

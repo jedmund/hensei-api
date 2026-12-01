@@ -59,6 +59,9 @@ class Event < ApplicationRecord
   # Collab-only weapons from this collab; deleting it leaves them unlinked
   has_many :collab_weapons, class_name: 'Weapon', foreign_key: :collab_event_id, inverse_of: :collab_event,
                             dependent: :nullify
+  # Saved sparks drawn on this collab; deleting it leaves them on the Collab pool
+  has_many :collab_sparks, class_name: 'SavedSpark', foreign_key: :collab_event_id, inverse_of: :collab_event,
+                           dependent: :nullify
   # Crew Guild War scores hang off these; an event with any can't be destroyed.
   has_many :crew_gw_participations, dependent: :restrict_with_error
   has_many :crews, through: :crew_gw_participations

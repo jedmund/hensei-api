@@ -58,7 +58,7 @@ module Api
         raw = params.require(:spark)
         raise ActionController::ParameterMissing, :spark unless raw.is_a?(ActionController::Parameters)
 
-        raw.permit(:spark_date, :draws, :pool, :season, characters: [], moons: [], summons: [])
+        raw.permit(:spark_date, :draws, :pool, :season, :collab_event_id, characters: [], moons: [], summons: [])
            .merge(sparked_params(raw))
       end
 

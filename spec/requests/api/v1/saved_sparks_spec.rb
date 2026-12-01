@@ -79,6 +79,7 @@ RSpec.describe 'Api::V1::SavedSparks', type: :request do
         'draws' => 600,
         'pool' => nil,
         'season' => nil,
+        'collab_event_id' => nil,
         'characters' => %w[1040000000 1040000100],
         'moons' => %w[1040000200],
         'summons' => %w[2040000000],
@@ -169,6 +170,24 @@ RSpec.describe 'Api::V1::SavedSparks', type: :request do
 
       expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body['errors']).to have_key('pool')
+    end
+
+    it 'saves the collab of a Collab-pool spark' do
+      collab = create(:event, kind: :collab)
+      body = valid_body.deep_merge(spark: { pool: 'collab', season: nil, collab_event_id: collab.id })
+      post '/api/v1/sparks', params: body.to_json, headers: headers
+
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body.dig('spark', 'collab_event_id')).to eq(collab.id)
+    end
+
+    it 'rejects a collab that is not a collab event, or is missing' do
+      [create(:event).id, SecureRandom.uuid].each do |id|
+        body = valid_body.deep_merge(spark: { pool: 'collab', season: nil, collab_event_id: id })
+        post '/api/v1/sparks', params: body.to_json, headers: headers
+
+        expect(response).to have_http_status(:unprocessable_content)
+      end
     end
 
     it 'allows one sparked item per 300 draws' do

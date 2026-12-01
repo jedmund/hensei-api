@@ -188,6 +188,38 @@ RSpec.describe SavedSpark do
     expect(spark).to be_valid
   end
 
+  describe 'collab event' do
+    let(:collab) { create(:event, kind: :collab) }
+
+    it 'names a collab on the Collab pool' do
+      spark.assign_attributes(pool: 'collab', collab_event: collab)
+      expect(spark).to be_valid
+    end
+
+    it 'names no collab on another pool, or none' do
+      [nil, 'premium'].each do |pool|
+        spark.assign_attributes(pool: pool, collab_event: collab)
+        expect(spark).not_to be_valid
+        expect(spark.errors[:collab_event_id]).to be_present
+      end
+    end
+
+    it 'must be a collab event that exists' do
+      spark.assign_attributes(pool: 'collab', collab_event: create(:event))
+      expect(spark).not_to be_valid
+      spark.collab_event_id = SecureRandom.uuid
+      expect(spark).not_to be_valid
+      expect(spark.errors[:collab_event_id]).to be_present
+    end
+
+    it 'is left out when its event is deleted' do
+      spark.assign_attributes(pool: 'collab', collab_event: collab)
+      spark.save!
+      collab.destroy!
+      expect(spark.reload).to have_attributes(pool: 'collab', collab_event_id: nil)
+    end
+  end
+
   it 'is deleted with its user' do
     spark.save!
     spark.user.destroy!
