@@ -3,8 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe 'Api::V1::SparkCaptures', type: :request do
-  let(:owner) { create(:user) }
-  let(:stranger) { create(:user) }
+  let(:owner) { create(:user, spark_capture: true) }
+  let(:stranger) { create(:user, spark_capture: true) }
   let(:headers) { bearer_headers(owner).merge('Content-Type' => 'application/json') }
   let(:starts) { 1.day.ago.change(min: 0) }
   let(:window) { { gacha: 'legend', starts: jst(starts), ends: jst(2.days.from_now.change(min: 59)) } }
@@ -38,6 +38,15 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
     it 'returns 401 when signed out' do
       draw(points: 10, as: { 'Content-Type' => 'application/json' })
       expect(response).to have_http_status(:unauthorized)
+    end
+
+    it 'keeps nothing for a player who has not turned it on' do
+      owner.update!(spark_capture: false)
+      draw(points: 10)
+
+      expect(response).to have_http_status(:forbidden)
+      expect(response.parsed_body['error']).to eq('spark_capture_disabled')
+      expect(owner.saved_sparks).to be_empty
     end
 
     it 'starts an in-progress spark for the window and places the SSRs as the spark maker does' do

@@ -11,6 +11,7 @@ module Api
       limit_requests 'spark-captures', to: 120, within: 1.minute, by: -> { current_user&.id || client_ip }
 
       before_action :restrict_access
+      before_action :require_spark_capture
 
       rescue_from SparkCapture::Window::Invalid, SparkCapture::RecordDraw::Invalid do |error|
         render json: { message: error.message }, status: :unprocessable_content
@@ -37,6 +38,14 @@ module Api
       end
 
       private
+
+      # The player turns this on in the extension or on the site; until then
+      # nothing they draw is kept. The extension drops what this refuses.
+      def require_spark_capture
+        return if current_user.spark_capture?
+
+        render json: { error: 'spark_capture_disabled' }, status: :forbidden
+      end
 
       def window
         @window ||= begin
