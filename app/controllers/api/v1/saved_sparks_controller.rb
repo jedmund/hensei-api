@@ -31,13 +31,19 @@ module Api
         end
       end
 
-      # PATCH /sparks/:id
+      # PATCH /sparks/:id. A spark the extension is adding draws to may have
+      # changed since the client loaded it; with its lock_version, a stale
+      # save is a 409 rather than dropping those draws.
       def update
         if @spark.update(spark_params)
           render json: SavedSparkBlueprint.render(@spark, root: :spark)
         else
           render_validation_error_response(@spark)
         end
+      end
+
+      rescue_from ActiveRecord::StaleObjectError do
+        render json: { message: 'This spark changed since it was loaded' }, status: :conflict
       end
 
       # DELETE /sparks/:id
@@ -58,7 +64,8 @@ module Api
         raw = params.require(:spark)
         raise ActionController::ParameterMissing, :spark unless raw.is_a?(ActionController::Parameters)
 
-        raw.permit(:spark_date, :draws, :pool, :season, :collab_event_id, characters: [], moons: [], summons: [])
+        raw.permit(:spark_date, :draws, :pool, :season, :collab_event_id, :lock_version,
+                   characters: [], moons: [], summons: [])
            .merge(sparked_params(raw))
       end
 

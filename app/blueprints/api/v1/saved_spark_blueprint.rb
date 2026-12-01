@@ -17,6 +17,12 @@ module Api
       # sparked_marks)
       field :sparked, &:sparked
 
+      # A spark the extension builds from the player's draws: whether its spark
+      # window is still open, when it ends, and how many draws have no items
+      field :in_progress, &:in_progress?
+      field :ends_at, &:game_spark_ends_at
+      fields :game_points, :missing_draws, :lock_version
+
       fields :created_at, :updated_at
     end
   end
