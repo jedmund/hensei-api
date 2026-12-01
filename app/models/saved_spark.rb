@@ -36,6 +36,8 @@ class SavedSpark < ApplicationRecord
   belongs_to :user
   # The collab a Collab-pool spark was drawn on
   belongs_to :collab_event, class_name: 'Event', optional: true, inverse_of: :collab_sparks
+  # Draws the extension captured, for a spark it builds (GBF-329)
+  has_many :spark_draws, dependent: :delete_all
 
   validates :spark_date, presence: true
   validates :draws, numericality: { only_integer: true, greater_than: 0, less_than_or_equal_to: MAX_DRAWS }
@@ -48,7 +50,23 @@ class SavedSpark < ApplicationRecord
   validate :items_valid
   validate :sparked_marks_valid
 
-  scope :newest_first, -> { order(spark_date: :desc, created_at: :desc, id: :desc) }
+  # Sparks still being drawn come first, then the rest by date
+  scope :newest_first, lambda {
+    order(Arel.sql('CASE WHEN game_spark_ends_at > CURRENT_TIMESTAMP THEN 0 ELSE 1 END'))
+      .order(spark_date: :desc, created_at: :desc, id: :desc)
+  }
+
+  # A spark the extension is building, whose spark window hasn't ended
+  def in_progress?
+    game_spark_ends_at.present? && game_spark_ends_at.future?
+  end
+
+  # Draws counted from the game's spark points whose items weren't captured
+  def missing_draws
+    return 0 if game_spark_key.nil?
+
+    [draws - recorded_draws, 0].max
+  end
 
   # The sparked items as [{ 'column' =>, 'index' => }], in column order then
   # by index, each once

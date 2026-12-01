@@ -525,6 +525,9 @@ Rails.application.routes.draw do
     end
 
     # The current user's saved sparks (private to their owner)
+    # Draws and spark points the extension reads from the game
+    post 'sparks/draws', to: 'spark_captures#draw'
+    post 'sparks/points', to: 'spark_captures#points'
     resources :sparks, controller: 'saved_sparks', only: %i[index show create update destroy]
 
     # Reading collections - works for any user with privacy check

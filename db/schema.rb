@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_01_210000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1316,7 +1316,13 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
     t.datetime "updated_at", null: false
     t.jsonb "sparked_marks", default: [], null: false
     t.uuid "collab_event_id"
+    t.string "game_spark_key"
+    t.datetime "game_spark_ends_at"
+    t.integer "game_points"
+    t.integer "recorded_draws", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
     t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
+    t.index ["user_id", "game_spark_key"], name: "index_saved_sparks_on_user_id_and_game_spark_key", unique: true, where: "(game_spark_key IS NOT NULL)"
     t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"
   end
 
@@ -1435,6 +1441,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
     t.check_constraint "(owner_type IS NULL) = (owner_id IS NULL)", name: "sources_owner_pair"
     t.check_constraint "kind::text = ANY (ARRAY['wiki_raw'::character varying::text, 'wiki_raw_jp'::character varying::text, 'game_raw_en'::character varying::text, 'game_raw_jp'::character varying::text, 'wiki_status_list'::character varying::text, 'jp_skill_text'::character varying::text, 'expanded'::character varying::text, 'transclusion'::character varying::text, 'family_template'::character varying::text, 'icon_snapshot'::character varying::text, 'wiki_cargo'::character varying::text])", name: "sources_kind"
     t.check_constraint "page_kind IS NULL OR (page_kind::text = ANY (ARRAY['inline'::character varying::text, 'series_template'::character varying::text, 'key_determined'::character varying::text]))", name: "sources_page_kind"
+  end
+
+  create_table "spark_draws", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "saved_spark_id", null: false
+    t.integer "points_after", null: false
+    t.string "digest", null: false
+    t.integer "draw_count", null: false
+    t.jsonb "items", default: [], null: false
+    t.datetime "observed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["saved_spark_id", "points_after", "digest"], name: "index_spark_draws_on_draw", unique: true
   end
 
   create_table "sparks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -2191,6 +2209,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_30_140000) do
   add_foreign_key "solomonis_expeditions", "parties", on_delete: :cascade
   add_foreign_key "solomonis_expeditions", "users", on_delete: :nullify
   add_foreign_key "solomonis_guide_effects", "characters", on_delete: :nullify
+  add_foreign_key "spark_draws", "saved_sparks", on_delete: :cascade
   add_foreign_key "summon_calls", "skills"
   add_foreign_key "summon_calls", "skills", column: "alt_skill_id"
   add_foreign_key "summons", "summon_series"
