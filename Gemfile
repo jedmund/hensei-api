@@ -6,7 +6,7 @@ gem 'rack-cors'
 gem 'rails'
 
 # A Ruby Web Server Built For Concurrency
-gem 'puma', '~> 8.0'
+gem 'puma', '~> 8.1'
 
 # Pg is the Ruby interface to the PostgreSQL RDBMS
 gem 'pg'
@@ -74,7 +74,7 @@ gem 'amoeba'
 gem 'httparty'
 
 # Verifies the ID tokens Google and Apple issue for social login
-gem 'jwt', '~> 3.3'
+gem 'jwt', '~> 3.4'
 
 # StringScanner provides for lexical scanning operations on a String.
 gem 'strscan'
