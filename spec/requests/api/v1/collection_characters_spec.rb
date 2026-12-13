@@ -101,6 +101,39 @@ RSpec.describe 'Collection Characters API', type: :request do
       expect(json['characters'].length).to eq(1)
     end
 
+    describe 'filtering by perpetuity ring' do
+      let!(:ringed) { create(:collection_character, user: user, character: create(:character), perpetuity: true) }
+
+      def returned_ids(perpetuity)
+        get "/api/v1/users/#{user.id}/collection/characters", params: { perpetuity: }, headers: headers
+        expect(response).to have_http_status(:ok)
+        response.parsed_body['characters'].pluck('id')
+      end
+
+      it 'returns only ringed characters for 1' do
+        expect(returned_ids('1')).to eq([ringed.id])
+      end
+
+      it 'returns only characters without a ring for 0' do
+        ids = returned_ids('0')
+        expect(ids.length).to eq(2)
+        expect(ids).not_to include(ringed.id)
+      end
+
+      it 'returns both for 1,0' do
+        expect(returned_ids('1,0').length).to eq(3)
+      end
+
+      it 'ignores the filter for unowned characters' do
+        create(:character)
+        get "/api/v1/users/#{user.id}/collection/characters",
+            params: { unowned: true, perpetuity: '1' }, headers: headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body['characters']).not_to be_empty
+      end
+    end
+
     it 'returns empty array when filters match nothing' do
       fire_character = create(:character, element: 0, rarity: 3)
       create(:collection_character, user: user, character: fire_character)

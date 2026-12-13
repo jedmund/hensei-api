@@ -39,6 +39,10 @@ class CollectionCharacter < ApplicationRecord
   scope :by_name, lambda { |query|
     joins(:character).where('characters.name_en ILIKE :q OR characters.name_jp ILIKE :q', q: "%#{sanitize_sql_like(query)}%")
   }
+  # Matches any of the given ring states: "1"/"true" for ringed, "0"/"false" for not
+  scope :by_perpetuity, lambda { |values|
+    where(perpetuity: Array(values).map { |value| ActiveModel::Type::Boolean.new.cast(value) }.uniq)
+  }
   scope :transcended, -> { where('transcendence_step > 0') }
   scope :with_awakening, -> { where.not(awakening_id: nil) }
 
