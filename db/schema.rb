@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_01_220000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_21_060000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1321,6 +1321,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_01_220000) do
     t.integer "game_points"
     t.integer "recorded_draws", default: 0, null: false
     t.integer "lock_version", default: 0, null: false
+    t.integer "exchanged_points", default: 0, null: false
+    t.datetime "game_points_at"
     t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
     t.index ["user_id", "game_spark_key"], name: "index_saved_sparks_on_user_id_and_game_spark_key", unique: true, where: "(game_spark_key IS NOT NULL)"
     t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"
