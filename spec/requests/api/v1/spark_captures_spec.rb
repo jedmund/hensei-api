@@ -30,8 +30,9 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
                                  headers: as
   end
 
-  def sync(points, window: self.window)
-    post '/api/v1/sparks/points', params: { window: window, points: { points: points } }.to_json, headers: headers
+  def sync(points, window: self.window, observed_at: nil)
+    post '/api/v1/sparks/points', params: { window: window, points: { points: points, observed_at: observed_at } }.to_json,
+                                  headers: headers
   end
 
   describe 'POST /api/v1/sparks/draws' do
@@ -177,11 +178,31 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
       expect(response.parsed_body['spark']).to include('draws' => 40, 'missing_draws' => 30, 'game_points' => 40)
     end
 
-    it 'never lowers the draw count' do
-      draw(points: 10)
+    it 'never lowers the draw count for a reading that arrives late' do
+      sync(40)
+      sync(10, observed_at: 1.hour.ago.iso8601)
+
+      expect(owner.saved_sparks.sole).to have_attributes(draws: 40, game_points: 40, exchanged_points: 0)
+    end
+
+    it 'keeps counting a draw it did not see after the player exchanges the spark' do
+      draw(points: 299)
+      sync(300)
+      # The game makes the player exchange 300 points before drawing again
+      draw(points: 10, items: [item('1040029300')])
+      draw(points: 20, items: [item('2040000000', type: 'summon')])
+      draw(points: 30, items: [item('1040029400')])
+
+      spark = owner.saved_sparks.sole
+      expect(spark).to have_attributes(draws: 330, game_points: 30, exchanged_points: 300, recorded_draws: 40)
+      expect(response.parsed_body['spark']).to include('draws' => 330, 'missing_draws' => 290)
+    end
+
+    it 'counts an exchange seen only in the points' do
+      sync(300)
       sync(0)
 
-      expect(owner.saved_sparks.sole.draws).to eq(10)
+      expect(owner.saved_sparks.sole).to have_attributes(draws: 300, exchanged_points: 300)
     end
 
     it 'starts a spark from points alone, with every draw missing' do

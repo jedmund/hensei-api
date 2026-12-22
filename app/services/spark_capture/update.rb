@@ -5,15 +5,36 @@ module SparkCapture
   module Update
     module_function
 
-    # Draws never go down: the points drop after a spark exchange, and a
-    # queued reading can arrive after newer ones
+    # Draws never go down. The window's draws are at least those captured,
+    # and at least the points its exchanges took plus the points now: a draw
+    # known only from the points stays counted after an exchange.
     def apply(spark, window, points:, observed_at:, recorded: 0)
       spark.recorded_draws += recorded
-      spark.draws = [spark.draws, spark.recorded_draws, points].max.clamp(1, SavedSpark::MAX_DRAWS)
-      spark.game_points = points unless spark.spark_draws.exists?(['observed_at > ?', observed_at])
+      read_points(spark, points, observed_at)
+      counted = spark.exchanged_points + spark.game_points.to_i
+      spark.draws = [spark.draws, spark.recorded_draws, counted].max.clamp(1, SavedSpark::MAX_DRAWS)
       spark.game_spark_ends_at = window.ends_at
       fill_kind(spark, window, observed_at)
       spark.save!
+    end
+
+    # Keeps the newest reading of the game's points. They only fall at an
+    # exchange, which takes a spark's worth: the game makes the player
+    # exchange before drawing past it.
+    def read_points(spark, points, observed_at)
+      return unless newest?(spark, observed_at)
+
+      spark.exchanged_points += SavedSpark::DRAWS_PER_SPARK if spark.game_points && points < spark.game_points
+      spark.game_points = points
+      spark.game_points_at = observed_at
+    end
+
+    # A queued reading can arrive after newer ones. A spark from before
+    # game_points_at goes by its captured draws.
+    def newest?(spark, observed_at)
+      return observed_at >= spark.game_points_at if spark.game_points_at
+
+      !spark.spark_draws.exists?(['observed_at > ?', observed_at])
     end
 
     # A spark that began as plain Premium, or without a season, takes the
