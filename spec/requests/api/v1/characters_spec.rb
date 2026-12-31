@@ -242,6 +242,18 @@ RSpec.describe 'Api::V1::Characters', type: :request do
       expect(json['element']).to eq(4)
     end
 
+    # The editor sends every link left blank as null
+    it 'creates a character with no links yet' do
+      links = { wiki_en: nil, wiki_ja: nil, gamewith: nil, kamigame: nil }
+      params = { character: valid_params[:character].merge(links) }
+
+      expect do
+        post '/api/v1/characters', params: params.to_json, headers: editor_headers
+      end.to change(Character, :count).by(1)
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body['wiki']['en']).to be_nil
+    end
+
     it 'rejects creation by regular user' do
       expect do
         post '/api/v1/characters', params: valid_params.to_json, headers: user_headers
