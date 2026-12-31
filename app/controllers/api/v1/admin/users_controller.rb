@@ -131,6 +131,7 @@ module Api
             favorites_count: user.favorites.count,
             favorited_count: Favorite.joins(:party).where(parties: { user_id: user.id }).count,
             collection: collection_counts(user),
+            extension_versions: extension_versions(user),
             history: history(user)
           }
         end
@@ -150,6 +151,13 @@ module Api
             artifacts: user.collection_artifacts.count,
             job_accessories: user.collection_job_accessories.count
           }
+        end
+
+        # Versions seen in the last 30 days, the most recent first
+        def extension_versions(user)
+          user.extension_versions.recent_first.map do |row|
+            row.slice(:id, :version, :install_type, :first_seen_at, :last_seen_at)
+          end
         end
 
         def history(user)
