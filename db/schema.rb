@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_21_060000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1652,6 +1652,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_060000) do
     t.index ["user_id"], name: "index_user_edit_keys_on_user_id"
   end
 
+  create_table "user_extension_versions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.string "version", null: false
+    t.string "install_type", default: "unknown", null: false
+    t.datetime "first_seen_at", null: false
+    t.datetime "last_seen_at", null: false
+    t.index ["last_seen_at"], name: "index_user_extension_versions_on_last_seen_at"
+    t.index ["user_id", "version", "install_type"], name: "index_user_extension_versions_on_install", unique: true
+  end
+
   create_table "user_identities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "user_id", null: false
     t.string "provider", null: false
@@ -2221,6 +2231,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_21_060000) do
   add_foreign_key "user_access_changes", "users", column: "actor_id", on_delete: :nullify
   add_foreign_key "user_access_changes", "users", on_delete: :nullify
   add_foreign_key "user_edit_keys", "users"
+  add_foreign_key "user_extension_versions", "users"
   add_foreign_key "user_identities", "users"
   add_foreign_key "weapon_awakenings", "awakenings"
   add_foreign_key "weapon_awakenings", "weapons"
