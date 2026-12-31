@@ -1323,6 +1323,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.integer "lock_version", default: 0, null: false
     t.integer "exchanged_points", default: 0, null: false
     t.datetime "game_points_at"
+    t.datetime "last_drawn_at"
     t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
     t.index ["user_id", "game_spark_key"], name: "index_saved_sparks_on_user_id_and_game_spark_key", unique: true, where: "(game_spark_key IS NOT NULL)"
     t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"

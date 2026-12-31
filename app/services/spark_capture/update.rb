@@ -10,12 +10,24 @@ module SparkCapture
     # known only from the points stays counted after an exchange.
     def apply(spark, window, points:, observed_at:, recorded: 0)
       spark.recorded_draws += recorded
+      date_draw(spark, observed_at) if recorded.positive? || drew?(spark, points, observed_at)
       read_points(spark, points, observed_at)
       counted = spark.exchanged_points + spark.game_points.to_i
       spark.draws = [spark.draws, spark.recorded_draws, counted].max.clamp(1, SavedSpark::MAX_DRAWS)
       spark.game_spark_ends_at = window.ends_at
       fill_kind(spark, window, observed_at)
       spark.save!
+    end
+
+    # Whether a reading shows draws (or an exchange) the extension didn't see:
+    # points that differ from the last ones. It's when they were noticed.
+    def drew?(spark, points, observed_at)
+      points != spark.game_points && newest?(spark, observed_at)
+    end
+
+    # A queued draw can arrive after newer ones
+    def date_draw(spark, observed_at)
+      spark.last_drawn_at = [spark.last_drawn_at, observed_at].compact.max
     end
 
     # Keeps the newest reading of the game's points. They only fall at an
