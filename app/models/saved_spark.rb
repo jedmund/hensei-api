@@ -50,11 +50,25 @@ class SavedSpark < ApplicationRecord
   validate :items_valid
   validate :sparked_marks_valid
 
-  # Sparks still being drawn come first, then the rest by date
+  # The day last drawn on, as #last_drawn_on has it
+  LAST_DRAWN_ON_SQL = <<~SQL.squish
+    COALESCE((saved_sparks.last_drawn_at AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Tokyo')::date, saved_sparks.spark_date)
+  SQL
+
+  # By the day last drawn on, then by when it was drawn on or saved that day.
+  # The spark maker sorts its loaded rows the same way (bySparkDate in
+  # hensei-svelte).
   scope :newest_first, lambda {
-    order(Arel.sql('CASE WHEN game_spark_ends_at > CURRENT_TIMESTAMP THEN 0 ELSE 1 END'))
-      .order(spark_date: :desc, created_at: :desc, id: :desc)
+    order(Arel.sql("#{LAST_DRAWN_ON_SQL} DESC"))
+      .order(Arel.sql('COALESCE(saved_sparks.last_drawn_at, saved_sparks.created_at) DESC'))
+      .order(id: :desc)
   }
+
+  # The day last drawn on, in the game's time. A spark entered by hand has
+  # only the date the player gave it.
+  def last_drawn_on
+    last_drawn_at&.in_time_zone(SparkCapture::Window::ZONE)&.to_date || spark_date
+  end
 
   # A spark the extension is building, whose spark window hasn't ended
   def in_progress?

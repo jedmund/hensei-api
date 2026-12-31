@@ -9,6 +9,13 @@ module Api
         spark.spark_date&.iso8601
       end
 
+      # When and on what day the player last drew; the list's order. The time
+      # is null for a spark entered by hand, whose day is its spark_date.
+      field :last_drawn_at
+      field :last_drawn_on do |spark|
+        spark.last_drawn_on&.iso8601
+      end
+
       fields :draws, :pool, :season, :collab_event_id, :characters, :moons, :summons
 
       field :sparked_marks, &:sparked_marks
