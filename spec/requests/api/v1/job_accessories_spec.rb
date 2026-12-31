@@ -19,8 +19,8 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
   end
 
   describe 'GET /api/v1/job_accessories' do
-    let!(:accessory1) { create(:job_accessory, accessory_type: 1) }
-    let!(:accessory2) { create(:job_accessory, accessory_type: 2) }
+    let!(:first_accessory) { create(:job_accessory, accessory_type: 1) }
+    let!(:second_accessory) { create(:job_accessory, accessory_type: 2) }
 
     it 'returns all accessories with correct fields' do
       get '/api/v1/job_accessories'
@@ -29,9 +29,9 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
       json = response.parsed_body
       expect(json.length).to be >= 2
 
-      entry = json.find { |a| a['id'] == accessory1.id }
-      expect(entry['name']['en']).to eq(accessory1.name_en)
-      expect(entry['granblue_id']).to eq(accessory1.granblue_id)
+      entry = json.find { |a| a['id'] == first_accessory.id }
+      expect(entry['name']['en']).to eq(first_accessory.name_en)
+      expect(entry['granblue_id']).to eq(first_accessory.granblue_id)
       expect(entry['accessory_type']).to eq(1)
     end
 
@@ -43,9 +43,9 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
       json.each do |a|
         expect(a['accessory_type']).to eq(1)
       end
-      ids = json.map { |a| a['id'] }
-      expect(ids).to include(accessory1.id)
-      expect(ids).not_to include(accessory2.id)
+      ids = json.pluck('id')
+      expect(ids).to include(first_accessory.id)
+      expect(ids).not_to include(second_accessory.id)
     end
   end
 
@@ -84,9 +84,9 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
     end
 
     it 'creates an accessory as editor and returns it' do
-      expect {
+      expect do
         post '/api/v1/job_accessories', params: valid_params.to_json, headers: editor_headers
-      }.to change(JobAccessory, :count).by(1)
+      end.to change(JobAccessory, :count).by(1)
       expect(response).to have_http_status(:created)
 
       json = response.parsed_body
@@ -95,9 +95,9 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
     end
 
     it 'rejects creation by regular user' do
-      expect {
+      expect do
         post '/api/v1/job_accessories', params: valid_params.to_json, headers: user_headers
-      }.not_to change(JobAccessory, :count)
+      end.not_to change(JobAccessory, :count)
       expect(response).to have_http_status(:unauthorized)
     end
   end
@@ -126,17 +126,17 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
   describe 'DELETE /api/v1/job_accessories/:id' do
     it 'deletes an accessory as editor' do
       accessory = create(:job_accessory)
-      expect {
+      expect do
         delete "/api/v1/job_accessories/#{accessory.granblue_id}", headers: editor_headers
-      }.to change(JobAccessory, :count).by(-1)
+      end.to change(JobAccessory, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
 
     it 'rejects deletion by regular user' do
       accessory = create(:job_accessory)
-      expect {
+      expect do
         delete "/api/v1/job_accessories/#{accessory.granblue_id}", headers: user_headers
-      }.not_to change(JobAccessory, :count)
+      end.not_to change(JobAccessory, :count)
       expect(response).to have_http_status(:unauthorized)
     end
   end
@@ -153,6 +153,32 @@ RSpec.describe 'Api::V1::JobAccessories', type: :request do
       expect(json.length).to eq(1)
       expect(json.first['id']).to eq(accessory.id)
       expect(json.first['name']['en']).to eq(accessory.name_en)
+    end
+
+    context 'when another job shares the accessory type' do
+      let!(:manadiver) { create(:job, accessory: true, accessory_type: 2) }
+      let!(:wizard_origin) { create(:job, accessory: true, accessory_type: 2) }
+      let!(:manatura) { create(:job_accessory, job: manadiver, accessory_type: 2) }
+
+      it 'returns accessories of that type for every job that uses it' do
+        get "/api/v1/jobs/#{wizard_origin.granblue_id}/accessories"
+        expect(response).to have_http_status(:ok)
+
+        ids = response.parsed_body.pluck('id')
+        expect(ids).to include(manatura.id)
+        expect(ids).to match_array(JobAccessory.where(accessory_type: 2).pluck(:id))
+        expect(ids).not_to include(accessory.id)
+      end
+    end
+
+    context 'when the job has no accessory' do
+      let!(:plain_job) { create(:job, accessory: false, accessory_type: 0) }
+
+      it 'returns an empty list' do
+        get "/api/v1/jobs/#{plain_job.granblue_id}/accessories"
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body).to eq([])
+      end
     end
   end
 end

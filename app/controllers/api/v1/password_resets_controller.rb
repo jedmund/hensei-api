@@ -5,6 +5,9 @@ module Api
     class PasswordResetsController < Api::V1::ApiController
       skip_before_action :current_user
 
+      limit_requests 'reset-request', to: 5, within: 1.hour, only: :create, by: -> { rate_limit_email_key }
+      limit_requests 'reset-submit', to: 10, within: 15.minutes, only: :update, by: -> { rate_limit_email_key }
+
       def create
         user = User.find_by(email: params[:email]&.downcase)
 
@@ -19,9 +22,7 @@ module Api
       def update
         user = User.find_by(email: params[:email]&.downcase)
 
-        unless user&.reset_token_valid?(params[:token])
-          return render json: { error: 'Invalid or expired reset token.' }, status: :bad_request
-        end
+        return render json: { error: 'Invalid or expired reset token.' }, status: :bad_request unless user&.reset_token_valid?(params[:token])
 
         user.password = params[:password]
         user.password_confirmation = params[:password_confirmation]
@@ -32,7 +33,7 @@ module Api
           render json: { message: 'Password has been reset.' }, status: :ok
         else
           render json: ErrorBlueprint.render_as_json(nil, errors: user.errors),
-                 status: :unprocessable_entity
+                 status: :unprocessable_content
         end
       end
     end

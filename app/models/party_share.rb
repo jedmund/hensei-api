@@ -19,7 +19,7 @@ class PartyShare < ApplicationRecord
 
   # Validations
   validates :party_id, uniqueness: {
-    scope: [:shareable_type, :shareable_id],
+    scope: %i[shareable_type shareable_id],
     message: 'has already been shared with this group'
   }
   validate :owner_can_share
@@ -29,14 +29,6 @@ class PartyShare < ApplicationRecord
   scope :for_crew, ->(crew) { where(shareable_type: 'Crew', shareable_id: crew.id) }
   scope :for_crews, ->(crew_ids) { where(shareable_type: 'Crew', shareable_id: crew_ids) }
   scope :for_party, ->(party) { where(party_id: party.id) }
-
-  ##
-  # Returns the blueprint class for serialization.
-  #
-  # @return [Class] the PartyShareBlueprint class.
-  def blueprint
-    PartyShareBlueprint
-  end
 
   private
 

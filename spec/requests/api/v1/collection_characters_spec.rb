@@ -10,15 +10,18 @@ RSpec.describe 'Collection Characters API', type: :request do
     { 'Authorization' => "Bearer #{access_token.token}", 'Content-Type' => 'application/json' }
   end
 
-  let(:character) { create(:character) }
+  let(:character) { create(:character, :transcendable) }
   let(:awakening) { create(:awakening, object_type: 'Character') }
 
   describe 'GET /api/v1/users/:user_id/collection/characters' do
-    let(:character1) { create(:character) }
-    let(:character2) { create(:character) }
-    let!(:collection_character1) { create(:collection_character, user: user, character: character1, uncap_level: 5) }
-    let!(:collection_character2) { create(:collection_character, user: user, character: character2, uncap_level: 3) }
-    let!(:other_user_character) { create(:collection_character, user: other_user) }
+    let(:first_character) { create(:character) }
+    let(:second_character) { create(:character) }
+
+    before do
+      create(:collection_character, user: user, character: first_character, uncap_level: 5)
+      create(:collection_character, user: user, character: second_character, uncap_level: 3)
+      create(:collection_character, user: other_user)
+    end
 
     it 'returns the current user\'s collection characters' do
       get "/api/v1/users/#{user.id}/collection/characters", headers: headers
@@ -51,34 +54,34 @@ RSpec.describe 'Collection Characters API', type: :request do
     end
 
     it 'supports filtering by rarity' do
-      ssr_character = create(:character, rarity: 4)
+      ssr_character = create(:character, rarity: 3)
       create(:collection_character, user: user, character: ssr_character)
 
-      get "/api/v1/users/#{user.id}/collection/characters", params: { rarity: 4 }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/characters", params: { rarity: 3 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       characters = json['characters']
-      expect(characters.all? { |c| c['character']['rarity'] == 4 }).to be true
+      expect(characters.all? { |c| c['character']['rarity'] == 3 }).to be true
     end
 
     it 'supports filtering by both element and rarity' do
-      fire_ssr = create(:character, element: 0, rarity: 4)
-      water_ssr = create(:character, element: 1, rarity: 4)
-      fire_sr = create(:character, element: 0, rarity: 3)
+      fire_ssr = create(:character, element: 0, rarity: 3)
+      water_ssr = create(:character, element: 4, rarity: 3)
+      fire_sr = create(:character, element: 0, rarity: 2)
 
       create(:collection_character, user: user, character: fire_ssr)
       create(:collection_character, user: user, character: water_ssr)
       create(:collection_character, user: user, character: fire_sr)
 
-      get "/api/v1/users/#{user.id}/collection/characters", params: { element: 0, rarity: 4 }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/characters", params: { element: 0, rarity: 3 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       characters = json['characters']
       expect(characters.length).to eq(1)
       expect(characters.first['character']['element']).to eq(0)
-      expect(characters.first['character']['rarity']).to eq(4)
+      expect(characters.first['character']['rarity']).to eq(3)
     end
 
     it 'supports filtering by series' do
@@ -99,10 +102,10 @@ RSpec.describe 'Collection Characters API', type: :request do
     end
 
     it 'returns empty array when filters match nothing' do
-      fire_character = create(:character, element: 0, rarity: 4)
+      fire_character = create(:character, element: 0, rarity: 3)
       create(:collection_character, user: user, character: fire_character)
 
-      get "/api/v1/users/#{user.id}/collection/characters", params: { element: 1, rarity: 3 }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/characters", params: { element: 4, rarity: 2 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
@@ -129,7 +132,7 @@ RSpec.describe 'Collection Characters API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['characters'].map { |c| c['id'] }
+      returned_ids = json['characters'].pluck('id')
       expect(returned_ids).to include(unowned_char1.id, unowned_char2.id)
       expect(returned_ids).not_to include(owned_char.id)
     end
@@ -143,7 +146,7 @@ RSpec.describe 'Collection Characters API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['characters'].map { |c| c['id'] }
+      returned_ids = json['characters'].pluck('id')
       expect(returned_ids).to include(unowned_char.id)
       expect(returned_ids).not_to include(owned_char.id)
     end
@@ -158,7 +161,7 @@ RSpec.describe 'Collection Characters API', type: :request do
 
     it 'filters by element in unowned mode' do
       fire_char = create(:character, element: 0)
-      water_char = create(:character, element: 1)
+      water_char = create(:character, element: 4)
       owned_fire_char = create(:character, element: 0)
       create(:collection_character, user: user, character: owned_fire_char)
 
@@ -167,7 +170,7 @@ RSpec.describe 'Collection Characters API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['characters'].map { |c| c['id'] }
+      returned_ids = json['characters'].pluck('id')
       expect(returned_ids).to include(fire_char.id)
       expect(returned_ids).not_to include(water_char.id)
       expect(returned_ids).not_to include(owned_fire_char.id)
@@ -183,9 +186,39 @@ RSpec.describe 'Collection Characters API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['characters'].map { |c| c['id'] }
+      returned_ids = json['characters'].pluck('id')
       expect(returned_ids).to include(matching_char.id)
       expect(returned_ids).not_to include(other_char.id)
+    end
+
+    it 'sorts by name while filtering by series in unowned mode' do
+      grand_series = create(:character_series, :grand)
+      grand_char = create(:character)
+      create(:character_series_membership, character: grand_char, character_series: grand_series)
+
+      # Both name sort and the series join reference name_en/name_jp; without
+      # qualifying the column this 500s with PG::AmbiguousColumn.
+      get "/api/v1/users/#{user.id}/collection/characters",
+          params: { unowned: true, series: grand_series.id, sort: 'name_asc' }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      json = response.parsed_body
+      returned_ids = json['characters'].pluck('id')
+      expect(returned_ids).to include(grand_char.id)
+    end
+
+    it 'searches by name while filtering by series in unowned mode' do
+      grand_series = create(:character_series, :grand)
+      matching_char = create(:character, name_en: 'Zeta Unique Name')
+      create(:character_series_membership, character: matching_char, character_series: grand_series)
+
+      get "/api/v1/users/#{user.id}/collection/characters",
+          params: { unowned: true, series: grand_series.id, search: 'Unique' }, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      json = response.parsed_body
+      returned_ids = json['characters'].pluck('id')
+      expect(returned_ids).to include(matching_char.id)
     end
 
     it 'does not return a character the user owns when requesting unowned' do
@@ -197,7 +230,7 @@ RSpec.describe 'Collection Characters API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['characters'].map { |c| c['id'] }
+      returned_ids = json['characters'].pluck('id')
       expect(returned_ids).not_to include(owned_char.id)
       expect(json['meta']['count']).to eq(0)
     end
@@ -257,9 +290,9 @@ RSpec.describe 'Collection Characters API', type: :request do
     it 'returns error when character already in collection' do
       create(:collection_character, user: user, character: character)
 
-      expect {
+      expect do
         post '/api/v1/collection/characters', params: valid_attributes.to_json, headers: headers
-      }.not_to change(CollectionCharacter, :count)
+      end.not_to change(CollectionCharacter, :count)
 
       expect(response).to have_http_status(:conflict)
       json = response.parsed_body
@@ -272,11 +305,11 @@ RSpec.describe 'Collection Characters API', type: :request do
         collection_character: { awakening_id: weapon_awakening.id }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/characters', params: invalid_attributes.to_json, headers: headers
-      }.not_to change(CollectionCharacter, :count)
+      end.not_to change(CollectionCharacter, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('must be a character awakening')
     end
@@ -286,11 +319,11 @@ RSpec.describe 'Collection Characters API', type: :request do
         collection_character: { uncap_level: 3, transcendence_step: 5 }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/characters', params: invalid_attributes.to_json, headers: headers
-      }.not_to change(CollectionCharacter, :count)
+      end.not_to change(CollectionCharacter, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('requires uncap level 5')
     end
@@ -333,14 +366,14 @@ RSpec.describe 'Collection Characters API', type: :request do
     it 'returns error with invalid ring data' do
       invalid_attributes = {
         collection_character: {
-          ring1: { modifier: 1, strength: nil }  # Invalid: missing strength
+          ring1: { modifier: 1, strength: nil } # Invalid: missing strength
         }
       }
 
       put "/api/v1/collection/characters/#{collection_character.id}",
           params: invalid_attributes.to_json, headers: headers
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('Ring 1 must have both modifier and strength')
     end
@@ -368,4 +401,21 @@ RSpec.describe 'Collection Characters API', type: :request do
     end
   end
 
+  describe 'DELETE /api/v1/collection/characters/batch_destroy' do
+    let!(:collection_character) { create(:collection_character, user: user, character: character) }
+    let!(:grid_character) do
+      create(:grid_character, party: create(:party, user: user), character: character,
+                              collection_character: collection_character)
+    end
+
+    it 'deletes characters that are used in a party and orphans their grid characters' do
+      delete '/api/v1/collection/characters/batch_destroy',
+             params: { ids: [collection_character.id] }.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['meta']['deleted']).to eq(1)
+      expect(CollectionCharacter.exists?(collection_character.id)).to be false
+      expect(grid_character.reload).to have_attributes(orphaned: true, collection_character_id: nil)
+    end
+  end
 end

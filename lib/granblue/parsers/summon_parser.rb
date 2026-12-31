@@ -31,45 +31,6 @@ module Granblue
         end
       end
 
-      private
-
-      # Handle the response from the wiki if the response is successful
-      # If the save flag is set, it will persist the data to the database
-      def handle_fetch_success(response, save)
-        ap "#{@summon.granblue_id}: Successfully fetched info for #{@summon.wiki_en}" if @debug
-
-        extracted = parse_string(response)
-
-        unless extracted[:template].nil?
-          template = @wiki.fetch("Template:#{extracted[:template]}")
-          extracted.merge!(parse_string(template))
-        end
-
-        info, skills = parse(extracted)
-
-        # ap info
-        # ap skills
-
-        persist(info[:info]) if save
-        true
-      end
-
-      # Fetches the wiki info from the wiki
-      # Returns the response body
-      # Raises an exception if something went wrong
-      def fetch_wiki_info(name = nil)
-        @wiki.fetch(name || @summon.wiki_en)
-      rescue WikiError => e
-        ap e
-        # ap "There was an error fetching #{e.page}: #{e.message}" if @debug
-        {
-          error: {
-            name: @summon.wiki_en,
-            granblue_id: @summon.granblue_id
-          }
-        }
-      end
-
       # Iterates over all summons in the database and fetches their data
       # If the save flag is set, data is saved to the database
       # If the overwrite flag is set, data is fetched even if it already exists
@@ -77,7 +38,7 @@ module Granblue
       def self.fetch_all(save: false, overwrite: false, debug: false, start: nil)
         errors = []
 
-        summons = Summon.all.order(:granblue_id)
+        summons = Summon.order(:granblue_id)
 
         start_index = start.nil? ? 0 : summons.index { |w| w.granblue_id == start }
         count = summons.drop(start_index).count
@@ -86,7 +47,7 @@ module Granblue
 
         summons.drop(start_index).each_with_index do |w, i|
           percentage = ((i + 1) / count.to_f * 100).round(2)
-          ap "#{percentage}%: Fetching #{w.wiki_en}... (#{i + 1}/#{count})" if debug
+          Rails.logger.info "#{percentage}%: Fetching #{w.wiki_en}... (#{i + 1}/#{count})" if debug
           next unless w.release_date.nil? || overwrite
 
           begin
@@ -95,10 +56,10 @@ module Granblue
           rescue WikiError => e
             errors.push(e.page)
           end
+          sleep(Granblue::WikiThrottle::MIN_DELAY) # gbf.wiki: one request per 2s
         end
 
-        ap 'The following pages were unable to be fetched:'
-        ap errors
+        Rails.logger.warn "The following pages were unable to be fetched: #{errors.inspect}"
       end
 
       def self.fetch_list(list: [], save: false, overwrite: false, debug: false, start: nil)
@@ -112,7 +73,7 @@ module Granblue
         list.drop(start_index).each_with_index do |id, i|
           summon = Summon.find_by(granblue_id: id)
           percentage = ((i + 1) / count.to_f * 100).round(2)
-          ap "#{percentage}%: Fetching #{summon.wiki_en}... (#{i + 1}/#{count})" if debug
+          Rails.logger.info "#{percentage}%: Fetching #{summon.wiki_en}... (#{i + 1}/#{count})" if debug
           next unless summon.release_date.nil? || overwrite
 
           begin
@@ -121,10 +82,46 @@ module Granblue
           rescue WikiError => e
             errors.push(e.page)
           end
+          sleep(Granblue::WikiThrottle::MIN_DELAY) # gbf.wiki: one request per 2s
         end
 
-        ap 'The following pages were unable to be fetched:'
-        ap errors
+        Rails.logger.warn "The following pages were unable to be fetched: #{errors.inspect}"
+      end
+
+      private
+
+      # Handle the response from the wiki if the response is successful
+      # If the save flag is set, it will persist the data to the database
+      def handle_fetch_success(response, save)
+        Rails.logger.info "#{@summon.granblue_id}: Successfully fetched info for #{@summon.wiki_en}" if @debug
+
+        extracted = parse_string(response)
+
+        unless extracted[:template].nil?
+          template = @wiki.fetch("Template:#{extracted[:template]}")
+          extracted.merge!(parse_string(template))
+        end
+
+        parsed = parse(extracted)
+
+        persist(parsed[:info]) if save
+        true
+      end
+
+      # Fetches the wiki info from the wiki
+      # Returns the response body
+      # Raises an exception if something went wrong
+      def fetch_wiki_info(name = nil)
+        @wiki.fetch(name || @summon.wiki_en)
+      rescue WikiError => e
+        Rails.logger.warn "#{e.class}: #{e.message}"
+        # ap "There was an error fetching #{e.page}: #{e.message}" if @debug
+        {
+          error: {
+            name: @summon.wiki_en,
+            granblue_id: @summon.granblue_id
+          }
+        }
       end
 
       # Parses the response string into a hash
@@ -149,7 +146,7 @@ module Granblue
             next if substr.start_with?(*disallowed)
 
             if substr.start_with?('Summon')
-              ap "--> Found template: #{substr}" if @debug
+              Rails.logger.info "--> Found template: #{substr}" if @debug
 
               substr = substr.split('|').first
               data[:template] = substr if substr != 'Summon'
@@ -162,7 +159,7 @@ module Granblue
           key, value = line[1..].split('=', 2).map(&:strip)
 
           regex = /\A\{\{\{.*\|\}\}\}\z/
-          next if value =~ regex
+          next if value&.match?(regex)
 
           data[key] = value if value
         end
@@ -173,7 +170,6 @@ module Granblue
       # Parses the hash into a format that can be saved to the database
       def parse(hash)
         info = {}
-        skills = {}
 
         info[:name] = { en: hash['name'], ja: hash['jpname'] }
         info[:flavor] = { en: hash['flavor'], ja: hash['jpflavor'] }
@@ -237,12 +233,12 @@ module Granblue
         @summon.promotions = hash[:promotions] if hash[:promotions].present?
 
         if @summon.save
-          ap "#{@summon.granblue_id}: Successfully saved info for #{@summon.wiki_en}" if @debug
-          puts
+          Rails.logger.info "#{@summon.granblue_id}: Successfully saved info for #{@summon.wiki_en}" if @debug
           true
+        else
+          Rails.logger.warn "#{@summon.granblue_id}: Could not save info for #{@summon.wiki_en}: #{@summon.errors.full_messages.join(', ')}"
+          false
         end
-
-        false
       end
 
       # Converts rarities from a string to a hash
@@ -254,16 +250,12 @@ module Granblue
       # @param obtain [String] Comma-separated obtain values like "premium,gala,flash"
       # @return [Array<Integer>] Array of promotion IDs
       def promotions_from_obtain(obtain)
-        return [] if obtain.blank?
-
-        obtain.downcase.split(',').map(&:strip).filter_map do |value|
-          Granblue::Parsers::Wiki.promotions[value]
-        end.uniq.sort
+        Granblue::Parsers::Wiki.promotions_from_obtain(obtain)
       end
 
       # Parses a date string into a Date object
       def parse_date(date_str)
-        Date.parse(date_str) unless date_str.blank?
+        Date.parse(date_str) if date_str.present?
       end
     end
   end

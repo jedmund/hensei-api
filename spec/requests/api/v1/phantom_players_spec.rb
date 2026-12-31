@@ -8,11 +8,15 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
   let(:auth_headers) { { 'Authorization' => "Bearer #{access_token.token}" } }
 
   let(:crew) { create(:crew) }
-  let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+  let(:user_role) { :captain }
+
+  before { create(:crew_membership, crew: crew, user: user, role: user_role) }
 
   describe 'GET /api/v1/crews/:crew_id/phantom_players' do
-    let!(:phantom1) { create(:phantom_player, crew: crew, name: 'Phantom A') }
-    let!(:phantom2) { create(:phantom_player, crew: crew, name: 'Phantom B') }
+    before do
+      create(:phantom_player, crew: crew, name: 'Phantom A')
+      create(:phantom_player, crew: crew, name: 'Phantom B')
+    end
 
     context 'as crew member' do
       it 'returns all phantom players' do
@@ -64,11 +68,11 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
 
     context 'as officer' do
       it 'creates a phantom player' do
-        expect {
+        expect do
           post "/api/v1/crews/#{crew.id}/phantom_players",
                params: valid_params,
                headers: auth_headers
-        }.to change(PhantomPlayer, :count).by(1)
+        end.to change(PhantomPlayer, :count).by(1)
 
         expect(response).to have_http_status(:created)
         json = response.parsed_body
@@ -77,25 +81,25 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
       end
 
       it 'returns validation error for missing name' do
-        expect {
+        expect do
           post "/api/v1/crews/#{crew.id}/phantom_players",
                params: { phantom_player: { name: '' } },
                headers: auth_headers
-        }.not_to change(PhantomPlayer, :count)
+        end.not_to change(PhantomPlayer, :count)
 
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
       end
     end
 
     context 'as regular member' do
-      let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           post "/api/v1/crews/#{crew.id}/phantom_players",
                params: valid_params,
                headers: auth_headers
-        }.not_to change(PhantomPlayer, :count)
+        end.not_to change(PhantomPlayer, :count)
 
         expect(response).to have_http_status(:unauthorized)
       end
@@ -118,7 +122,7 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
     end
 
     context 'as regular member' do
-      let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
         put "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}",
@@ -136,23 +140,23 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
 
     context 'as officer' do
       it 'deletes the phantom player' do
-        expect {
+        expect do
           delete "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}",
                  headers: auth_headers
-        }.to change(PhantomPlayer, :count).by(-1)
+        end.to change(PhantomPlayer, :count).by(-1)
 
         expect(response).to have_http_status(:no_content)
       end
     end
 
     context 'as regular member' do
-      let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           delete "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}",
                  headers: auth_headers
-        }.not_to change(PhantomPlayer, :count)
+        end.not_to change(PhantomPlayer, :count)
 
         expect(response).to have_http_status(:unauthorized)
       end
@@ -162,7 +166,8 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
   describe 'POST /api/v1/crews/:crew_id/phantom_players/:id/assign' do
     let!(:phantom) { create(:phantom_player, crew: crew) }
     let(:target_user) { create(:user) }
-    let!(:target_membership) { create(:crew_membership, crew: crew, user: target_user, role: :member) }
+
+    before { create(:crew_membership, crew: crew, user: target_user, role: :member) }
 
     context 'as officer' do
       it 'assigns the phantom to a user' do
@@ -187,7 +192,7 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
     end
 
     context 'as regular member' do
-      let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
         post "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}/assign",
@@ -201,13 +206,16 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
 
   describe 'POST /api/v1/crews/:crew_id/phantom_players/:id/confirm_claim' do
     let(:claimer) { create(:user) }
-    let!(:claimer_membership) { create(:crew_membership, crew: crew, user: claimer, role: :member) }
-    let!(:phantom) { create(:phantom_player, crew: crew, claimed_by: claimer) }
-
+    let(:phantom) { create(:phantom_player, crew: crew, claimed_by: claimer) }
     let(:claimer_token) do
       Doorkeeper::AccessToken.create!(resource_owner_id: claimer.id, expires_in: 30.days, scopes: 'public')
     end
     let(:claimer_headers) { { 'Authorization' => "Bearer #{claimer_token.token}" } }
+
+    before do
+      create(:crew_membership, crew: crew, user: claimer, role: :member)
+      phantom
+    end
 
     it 'confirms the claim' do
       post "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}/confirm_claim",
@@ -218,6 +226,22 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
       expect(json['phantom_player']['claim_confirmed']).to be true
     end
 
+    it "confirms the claim when the member already has a score for the phantom's round" do
+      participation = create(:crew_gw_participation, crew: crew)
+      member_score = create(:gw_individual_score, crew_gw_participation: participation,
+                                                  crew_membership: claimer.active_crew_membership, score: 2_000_000)
+      phantom_score = create(:gw_individual_score, crew_gw_participation: participation,
+                                                   crew_membership: nil, phantom_player: phantom, score: 1_000_000)
+
+      post "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}/confirm_claim",
+           headers: claimer_headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['phantom_player']['claim_confirmed']).to be true
+      expect(member_score.reload.score).to eq(2_000_000)
+      expect(GwIndividualScore.exists?(phantom_score.id)).to be false
+    end
+
     it 'returns error for wrong user' do
       post "/api/v1/crews/#{crew.id}/phantom_players/#{phantom.id}/confirm_claim",
            headers: auth_headers
@@ -225,6 +249,21 @@ RSpec.describe 'Api::V1::PhantomPlayers', type: :request do
       expect(response).to have_http_status(:forbidden)
       json = response.parsed_body
       expect(json['code']).to eq('not_claimed_by_user')
+    end
+  end
+
+  describe 'GET /api/v1/crew/phantom_players/:id/gw_scores' do
+    it 'sends each Guild War with its boss element and the element crews bring' do
+      phantom = create(:phantom_player, crew: crew)
+      event = create(:event, :unite_and_fight, element: 'Wind')
+      participation = create(:crew_gw_participation, crew: crew, event: event)
+      create(:gw_individual_score, crew_gw_participation: participation, crew_membership: nil, phantom_player: phantom)
+
+      get "/api/v1/crew/phantom_players/#{phantom.id}/gw_scores", headers: auth_headers
+
+      expect(response).to have_http_status(:ok)
+      gw_event = response.parsed_body['event_scores'].first['gw_event']
+      expect(gw_event).to include('event_number' => event.event_number, 'element' => 4, 'advantage_element' => 1)
     end
   end
 end

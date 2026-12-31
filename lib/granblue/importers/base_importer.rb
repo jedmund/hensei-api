@@ -28,6 +28,8 @@ module Granblue
     # @note Tracks both new and updated records during import
     # @note Supports test mode for simulating imports
     class BaseImporter
+      include ValueParsing
+
       # @return [Hash<String, Array<Hash>>] New records created during import
       attr_reader :new_records
 
@@ -115,13 +117,11 @@ module Granblue
             existing_record.update!(update_attributes) if was_updated
             [existing_record, was_updated]
           end
+        elsif @test_mode
+          log_test_creation(attributes)
+          nil
         else
-          if @test_mode
-            log_test_creation(attributes)
-            nil
-          else
-            [model_class.create!(attributes), false]
-          end
+          [model_class.create!(attributes), false]
         end
       end
 
@@ -153,52 +153,52 @@ module Granblue
         update_attributes = attributes.compact
         would_update = update_attributes.any? { |key, value| existing_record[key] != value }
 
-        if would_update
-          # Create a test record with existing data
-          test_record = existing_record.dup
+        return unless would_update
 
-          # Validate only the columns being updated
-          validate_update_attributes(update_attributes)
+        # Create a test record with existing data
+        test_record = existing_record.dup
 
-          # Apply the updates and validate the resulting record
-          test_record.assign_attributes(update_attributes)
-          validate_record(test_record)
+        # Validate only the columns being updated
+        validate_update_attributes(update_attributes)
 
-          log_test_update(existing_record, attributes)
-          simulated_updated[type] << {
-            granblue_id: attributes[:granblue_id],
-            name_en: attributes[:name_en] || existing_record.name_en,
-            attributes: update_attributes,
-            operation: :update
-          }
-        end
+        # Apply the updates and validate the resulting record
+        test_record.assign_attributes(update_attributes)
+        validate_record(test_record)
+
+        log_test_update(existing_record, attributes)
+        simulated_updated[type] << {
+          granblue_id: attributes[:granblue_id],
+          name_en: attributes[:name_en] || existing_record.name_en,
+          attributes: update_attributes,
+          operation: :update
+        }
       end
 
       # Validate that all required attributes are present
       # @param attributes [Hash] Attributes to validate
       # @raise [ImportError] If required attributes are missing
       def validate_required_attributes(attributes)
-        required_columns = model_class.columns.select { |c| !c.null }.map(&:name)
+        required_columns = model_class.columns.reject(&:null).map(&:name)
 
         missing_columns = required_columns.select do |column|
           attributes[column.to_sym].nil? &&
             !model_class.column_defaults[column] &&
-            !%w[id created_at updated_at].include?(column)
+            %w[id created_at updated_at].exclude?(column)
         end
 
-        if missing_columns.any?
-          details = [
-            "Missing required columns:",
-            missing_columns.map { |col| "  • #{col}" },
-            "",
-            "Affected model: #{model_class.name}"
-          ].flatten.join("\n")
+        return unless missing_columns.any?
 
-          raise ImportError.new(
-            file_name: File.basename(@file_path),
-            details: details
-          )
-        end
+        details = [
+          'Missing required columns:',
+          missing_columns.map { |col| "  • #{col}" },
+          '',
+          "Affected model: #{model_class.name}"
+        ].flatten.join("\n")
+
+        raise ImportError.new(
+          file_name: File.basename(@file_path),
+          details: details
+        )
       end
 
       # Validate attributes for an update
@@ -206,7 +206,7 @@ module Granblue
       # @raise [ImportError] If required attributes are missing
       def validate_update_attributes(update_attributes)
         # Get the list of columns that cannot be null in the database
-        required_columns = model_class.columns.select { |c| !c.null }.map(&:name)
+        required_columns = model_class.columns.reject(&:null).map(&:name)
 
         # For updates, we only need to validate the attributes that are being updated
         update_columns = update_attributes.keys.map(&:to_s)
@@ -216,22 +216,22 @@ module Granblue
           update_columns.include?(column) &&
             update_attributes[column.to_sym].nil? &&
             !model_class.column_defaults[column] &&
-            !%w[id created_at updated_at].include?(column)
+            %w[id created_at updated_at].exclude?(column)
         end
 
-        if missing_columns.any?
-          details = [
-            "Missing required values for update:",
-            missing_columns.map { |col| "  • #{col}" },
-            "",
-            "Affected model: #{model_class.name}"
-          ].flatten.join("\n")
+        return unless missing_columns.any?
 
-          raise ImportError.new(
-            file_name: File.basename(@file_path),
-            details: details
-          )
-        end
+        details = [
+          'Missing required values for update:',
+          missing_columns.map { |col| "  • #{col}" },
+          '',
+          "Affected model: #{model_class.name}"
+        ].flatten.join("\n")
+
+        raise ImportError.new(
+          file_name: File.basename(@file_path),
+          details: details
+        )
       end
 
       # Validate a record can be saved
@@ -254,9 +254,9 @@ module Granblue
           if e.message.include?('violates not-null constraint')
             column = e.message.match(/column "([^"]+)"/)[1]
             details = [
-              "Database constraint violation:",
+              'Database constraint violation:',
               "  • Column '#{column}' cannot be null",
-              "",
+              '',
               "Affected model: #{model_class.name}"
             ].join("\n")
 
@@ -315,7 +315,7 @@ module Granblue
       def log_test_update(record, attributes)
         update_attributes = attributes.compact
         @logger&.log_step("\nUpdate #{model_class.name} #{record.granblue_id}:")
-        @logger&.log_verbose("Current values:")
+        @logger&.log_verbose('Current values:')
         @logger&.log_verbose(format_attributes(record.attributes.symbolize_keys))
         @logger&.log_verbose("\nNew values:")
         @logger&.log_verbose(format_attributes(update_attributes))
@@ -343,67 +343,6 @@ module Granblue
       # @return [void]
       def log_updated_record(record)
         @logger&.log_verbose("Updated #{model_class.name} with ID: #{record.granblue_id}\n")
-      end
-
-      # Parse a string value, returning nil if empty
-      # @param value [String, nil] Value to parse
-      # @return [String, nil] Parsed value
-      def parse_value(value)
-        return nil if value.nil? || value.strip.empty?
-
-        value
-      end
-
-      # Parse an integer value
-      # @param value [String, nil] Value to parse
-      # @return [Integer, nil] Parsed value
-      def parse_integer(value)
-        return nil if value.nil? || value.strip.empty?
-
-        value.to_i
-      end
-
-      # Parse a float value
-      # @param value [String, nil] Value to parse
-      # @return [Float, nil] Parsed value
-      def parse_float(value)
-        return nil if value.nil? || value.strip.empty?
-
-        value.to_f
-      end
-
-      # Parse a boolean value
-      # @param value [String, nil] Value to parse
-      # @return [Boolean, nil] Parsed value
-      def parse_boolean(value)
-        return nil if value.nil? || value.strip.empty?
-
-        value == 'true'
-      end
-
-      # Parse a date string
-      # @param date_str [String, nil] Date string to parse
-      # @return [Date, nil] Parsed date
-      def parse_date(date_str)
-        return nil if date_str.nil? || date_str.strip.empty?
-
-        Date.parse(date_str) rescue nil
-      end
-
-      # Parse a string array
-      # @param array_str [String, nil] Array string to parse
-      # @return [Array<String>] Parsed array
-      def parse_array(array_str)
-        return [] if array_str.nil? || array_str.strip.empty?
-
-        array_str.tr('{}', '').split(',')
-      end
-
-      # Parse an integer array
-      # @param array_str [String, nil] Array string to parse
-      # @return [Array<Integer>] Parsed array
-      def parse_integer_array(array_str)
-        parse_array(array_str).map(&:to_i)
       end
 
       # Get the model class for this importer
@@ -443,10 +382,10 @@ module Granblue
       # @return [String] Formatted error message
       def format_validation_error(error)
         [
-          "Validation failed:",
+          'Validation failed:',
           error.record.errors.full_messages.map { |msg| "  • #{msg}" },
-          "",
-          "Record attributes:",
+          '',
+          'Record attributes:',
           format_attributes(error.record.attributes.symbolize_keys)
         ].flatten.join("\n")
       end
@@ -458,8 +397,8 @@ module Granblue
         if @verbose && error.respond_to?(:backtrace)
           [
             error.message,
-            "",
-            "Backtrace:",
+            '',
+            'Backtrace:',
             error.backtrace.take(3).map { |line| "  #{line}" }
           ].flatten.join("\n")
         else

@@ -3,19 +3,19 @@
 FactoryBot.define do
   factory :crew_roster do
     crew
-    association :created_by, factory: :user
-    name { "Fire" }
-    element { 2 }
+    created_by factory: %i[user]
+    name { 'Fire' }
+    element { 1 }
     items { [] }
 
     trait :fire do
-      name { "Fire" }
-      element { 2 }
+      name { 'Fire' }
+      element { 1 }
     end
 
     trait :water do
-      name { "Water" }
-      element { 3 }
+      name { 'Water' }
+      element { 2 }
     end
 
     trait :with_items do

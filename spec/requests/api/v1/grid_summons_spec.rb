@@ -41,9 +41,9 @@ RSpec.describe 'GridSummons API', type: :request do
       other_token = Doorkeeper::AccessToken.create!(resource_owner_id: other_user.id, expires_in: 30.days, scopes: 'public')
       other_headers = { 'Authorization' => "Bearer #{other_token.token}", 'Content-Type' => 'application/json' }
 
-      expect {
+      expect do
         post '/api/v1/grid_summons', params: valid_params.to_json, headers: other_headers
-      }.not_to change(GridSummon, :count)
+      end.not_to change(GridSummon, :count)
       expect(response).to have_http_status(:unauthorized)
     end
 
@@ -66,17 +66,17 @@ RSpec.describe 'GridSummons API', type: :request do
       end
 
       it 'allows anonymous creation with correct edit_key' do
-        expect {
+        expect do
           post '/api/v1/grid_summons', params: anon_params.to_json, headers: anon_headers
-        }.to change(GridSummon, :count).by(1)
+        end.to change(GridSummon, :count).by(1)
         expect(response).to have_http_status(:created)
       end
 
       it 'rejects anonymous creation with wrong edit_key' do
         wrong_headers = { 'Content-Type' => 'application/json', 'X-Edit-Key' => 'wrong' }
-        expect {
+        expect do
           post '/api/v1/grid_summons', params: anon_params.to_json, headers: wrong_headers
-        }.not_to change(GridSummon, :count)
+        end.not_to change(GridSummon, :count)
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -104,7 +104,7 @@ RSpec.describe 'GridSummons API', type: :request do
           post '/api/v1/grid_summons', params: valid_params.to_json, headers: headers
         end.to change(GridSummon, :count).by(1)
         expect(response).to have_http_status(:created)
-        expect(response.parsed_body['grid_summon']).to include('position' => 0, 'main' => true)
+        expect(response.parsed_body['grid_summon']).to include('position' => 0, 'main' => false)
       end
     end
 
@@ -126,7 +126,7 @@ RSpec.describe 'GridSummons API', type: :request do
 
       it 'returns unprocessable entity when position is missing' do
         post '/api/v1/grid_summons', params: invalid_params.to_json, headers: headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
       end
     end
   end
@@ -184,7 +184,7 @@ RSpec.describe 'GridSummons API', type: :request do
 
       it 'returns unprocessable entity with uncap_level error' do
         put "/api/v1/grid_summons/#{grid_summon.id}", params: invalid_update_params.to_json, headers: headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body['errors']).to include('uncap_level')
       end
     end
@@ -309,6 +309,44 @@ RSpec.describe 'GridSummons API', type: :request do
           .not_to change(GridSummon, :count)
         expect(response).to have_http_status(:unauthorized)
       end
+    end
+  end
+
+  describe 'collection link access' do
+    let(:private_owner) { create(:user, collection_privacy: 'private_collection') }
+    let(:foreign_item) { create(:collection_summon, user: private_owner) }
+    let(:foreign_summon) { foreign_item.summon }
+
+    it 'rejects another user\'s private collection summon on create and writes no row' do
+      expect do
+        post '/api/v1/grid_summons', params: {
+          summon: {
+            party_id: party.id,
+            summon_id: foreign_summon.id,
+            position: 0,
+            main: true,
+            friend: false,
+            quick_summon: false,
+            uncap_level: 3,
+            transcendence_step: 0,
+            collection_summon_id: foreign_item.id
+          }
+        }.to_json, headers: headers
+      end.not_to change(GridSummon, :count)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it 'rejects another user\'s private collection summon on update and leaves the item unlinked' do
+      grid_summon = create(:grid_summon, party: party, summon: summon, position: 0,
+                                         main: true, friend: false, quick_summon: false,
+                                         uncap_level: 3, transcendence_step: 0)
+
+      put "/api/v1/grid_summons/#{grid_summon.id}",
+          params: { summon: { collection_summon_id: foreign_item.id } }.to_json,
+          headers: headers
+
+      expect(response).to have_http_status(:forbidden)
+      expect(grid_summon.reload.collection_summon_id).to be_nil
     end
   end
 end

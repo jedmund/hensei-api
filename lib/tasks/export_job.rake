@@ -11,29 +11,9 @@ namespace :granblue do
       base_url = 'https://prd-game-a1-granbluefantasy.akamaized.net/assets_en/img/sp/assets/leader/quest'
       extension = '.jpg'
 
-      prefix = ""
-      case proficiency
-      when 1
-        prefix = "sw"
-      when 2
-        prefix = "kn"
-      when 3
-        prefix = "ax"
-      when 4
-        prefix = "sp"
-      when 5
-        prefix = "bw"
-      when 6
-        prefix = "wa"
-      when 7
-        prefix = "me"
-      when 8
-        prefix = "mc"
-      when 9
-        prefix = "gu"
-      when 10
-        prefix = "kt"
-      end
+      # The game's weapon kind (our proficiency) -> its file name prefix
+      prefix = { 1 => 'sw', 2 => 'kn', 3 => 'sp', 4 => 'ax', 5 => 'wa', 6 => 'gu', 7 => 'me', 8 => 'bw', 9 => 'mc',
+                 10 => 'kt' }.fetch(proficiency, '')
 
       "#{base_url}/#{id}_#{prefix}_#{gender}_01#{extension}"
     end
@@ -41,16 +21,16 @@ namespace :granblue do
     # job-icon
     def write_urls(size)
       # Include model
-      Dir.glob("#{Rails.root}/app/models/job.rb").each { |file| require file }
+      Dir.glob(Rails.root.join('app/models/job.rb').to_s).each { |file| require file }
 
       # Set up filepath
-      dir = "#{Rails.root}/export/"
+      dir = Rails.root.join('export/').to_s
       filename = "#{dir}job-#{size}.txt"
-      FileUtils.mkdir(dir) unless Dir.exist?(dir)
+      FileUtils.mkdir_p(dir)
 
       # Write to file
       File.open(filename, 'w') do |f|
-        Job.all.each do |w|
+        Job.find_each do |w|
           if size == 'icon'
             f.write("#{build_job_icon_url(w.granblue_id.to_s)} \n")
           elsif size == 'portrait'
@@ -71,7 +51,7 @@ namespace :granblue do
     end
 
     desc 'Download job images using the JobDownloader'
-    task :job_images, [:id, :test_mode, :verbose, :storage, :size] => :environment do |_t, args|
+    task :job_images, %i[id test_mode verbose storage size] => :environment do |_t, args|
       require 'granblue/downloaders/job_downloader'
 
       id = args[:id]
@@ -105,7 +85,7 @@ namespace :granblue do
         end
       else
         # Download all jobs
-        jobs = Job.all.order(:granblue_id)
+        jobs = Job.order(:granblue_id)
         total = jobs.count
         logger.info "Found #{total} jobs to process"
         logger.info "Test mode: #{test_mode}" if test_mode
@@ -129,7 +109,7 @@ namespace :granblue do
         end
       end
 
-      logger.info "Job image download completed!"
+      logger.info 'Job image download completed!'
     end
   end
 end

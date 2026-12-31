@@ -1,24 +1,14 @@
 # frozen_string_literal: true
 
-MENTION_ELEMENT_SLUGS = {
-  0 => 'null',
-  1 => 'wind',
-  2 => 'fire',
-  3 => 'water',
-  4 => 'earth',
-  5 => 'dark',
-  6 => 'light'
-}.freeze
-
 namespace :mentions do
-  desc "Backfill entity mention data in party descriptions (proficiency, style_swap, series, season)"
+  desc 'Backfill entity mention data in party descriptions (proficiency, style_swap, series, season)'
   task backfill: :environment do
     updated = 0
     skipped = 0
     errors = 0
 
     # Only parties with descriptions containing mentions
-    parties = Party.where("description LIKE ?", '%"type":"mention"%')
+    parties = Party.where('description LIKE ?', '%"type":"mention"%')
     total = parties.count
     puts "Found #{total} parties with mentions"
 
@@ -33,9 +23,7 @@ namespace :mentions do
         skipped += 1
       end
 
-      if ((i + 1) % 100).zero?
-        puts "  Processed #{i + 1}/#{total} (#{updated} updated, #{skipped} skipped, #{errors} errors)"
-      end
+      puts "  Processed #{i + 1}/#{total} (#{updated} updated, #{skipped} skipped, #{errors} errors)" if ((i + 1) % 100).zero?
     rescue JSON::ParserError
       skipped += 1
     rescue StandardError => e
@@ -52,9 +40,7 @@ def backfill_mention_node(node)
 
   changed = false
 
-  if node['type'] == 'mention' && node['attrs']&.dig('id')
-    changed = backfill_mention_attrs(node['attrs']['id'])
-  end
+  changed = backfill_mention_attrs(node['attrs']['id']) if node['type'] == 'mention' && node['attrs']&.dig('id')
 
   # Recurse into content array
   if node['content'].is_a?(Array)
@@ -123,5 +109,5 @@ def ensure_element_format(attrs, entity)
   return if attrs['element'].is_a?(Hash)
 
   el = entity.element.to_i
-  attrs['element'] = { 'id' => el, 'slug' => MENTION_ELEMENT_SLUGS[el] || 'null' }
+  attrs['element'] = { 'id' => el, 'slug' => GranblueEnums::ELEMENTS.key(el)&.to_s&.downcase || 'null' }
 end

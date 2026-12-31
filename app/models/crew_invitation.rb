@@ -21,11 +21,16 @@ class CrewInvitation < ApplicationRecord
   scope :active, -> { where(status: :pending).where('expires_at IS NULL OR expires_at > ?', Time.current) }
 
   before_create :set_expiration
+  after_create_commit { Notifications::Publisher.crew_invited(self) }
+
+  has_many :notifications, as: :subject, dependent: :delete_all
 
   # Accept the invitation and create membership
   # If a phantom was pre-assigned, auto-assign it to the new member
   def accept!
     raise CrewErrors::InvitationExpiredError if expired? || (expires_at.present? && expires_at < Time.current)
+    # Accepted or rejected invitations can't be reused (e.g. to rejoin after removal).
+    raise CrewErrors::InvitationNotFoundError unless pending?
     raise CrewErrors::AlreadyInCrewError if user.reload.crew.present?
 
     transaction do
@@ -34,7 +39,7 @@ class CrewInvitation < ApplicationRecord
 
       if phantom_player.present? && phantom_player.claimed_by_id.nil?
         user.reload
-        phantom_player.assign_to(user)
+        phantom_player.assign_to(user, by: invited_by)
       end
     end
   end
@@ -42,6 +47,7 @@ class CrewInvitation < ApplicationRecord
   # Reject the invitation
   def reject!
     raise CrewErrors::InvitationExpiredError if expired?
+    raise CrewErrors::InvitationNotFoundError unless pending?
 
     update!(status: :rejected)
   end
@@ -58,20 +64,20 @@ class CrewInvitation < ApplicationRecord
   end
 
   def user_not_in_crew
-    return unless user&.crew.present?
+    return if user&.crew.blank?
 
     errors.add(:user, 'is already in a crew')
   end
 
   def inviter_is_officer
-    return unless invited_by.present?
+    return if invited_by.blank?
     return if invited_by.crew&.id == crew_id && invited_by.crew_officer?
 
     errors.add(:invited_by, 'must be an officer of the crew')
   end
 
   def phantom_belongs_to_crew
-    return unless phantom_player.present?
+    return if phantom_player.blank?
     return if phantom_player.crew_id == crew_id
 
     errors.add(:phantom_player, 'must belong to the same crew')

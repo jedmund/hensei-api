@@ -15,36 +15,31 @@ module CollectionImport
   #   }
   module ChangeFormatter
     FIELD_LABELS = {
-      'uncap_level'            => 'Uncap',
-      'transcendence_step'     => 'Transcendence',
-      'awakening_id'           => 'Awakening',
-      'awakening_level'        => 'Awakening Level',
-      'element'                => 'Element',
-      'exorcism_level'         => 'Exorcism',
+      'uncap_level' => 'Uncap',
+      'transcendence_step' => 'Transcendence',
+      'awakening_id' => 'Awakening',
+      'awakening_level' => 'Awakening Level',
+      'element' => 'Element',
+      'exorcism_level' => 'Exorcism',
       'befoulment_modifier_id' => 'Befoulment',
-      'befoulment_strength'    => 'Befoulment Strength',
-      'ax_modifier1_id'        => 'AX Skill 1',
-      'ax_strength1'           => 'AX Skill 1 Strength',
-      'ax_modifier2_id'        => 'AX Skill 2',
-      'ax_strength2'           => 'AX Skill 2 Strength',
-      'weapon_key1_id'         => 'Weapon Key 1',
-      'weapon_key2_id'         => 'Weapon Key 2',
-      'weapon_key3_id'         => 'Weapon Key 3',
-      'weapon_key4_id'         => 'Weapon Key 4',
-      'perpetuity'             => 'Perpetuity Ring',
-      'ring1'                  => 'Ring 1',
-      'ring2'                  => 'Ring 2',
-      'ring3'                  => 'Ring 3',
-      'ring4'                  => 'Ring 4',
-      'earring'                => 'Earring'
+      'befoulment_strength' => 'Befoulment Strength',
+      'ax_modifier1_id' => 'AX Skill 1',
+      'ax_strength1' => 'AX Skill 1 Strength',
+      'ax_modifier2_id' => 'AX Skill 2',
+      'ax_strength2' => 'AX Skill 2 Strength',
+      'weapon_key1_id' => 'Weapon Key 1',
+      'weapon_key2_id' => 'Weapon Key 2',
+      'weapon_key3_id' => 'Weapon Key 3',
+      'weapon_key4_id' => 'Weapon Key 4',
+      'perpetuity' => 'Perpetuity Ring',
+      'ring1' => 'Ring 1',
+      'ring2' => 'Ring 2',
+      'ring3' => 'Ring 3',
+      'ring4' => 'Ring 4',
+      'earring' => 'Earring'
     }.freeze
 
-    # Internal element IDs: 0=Null, 1=Wind, 2=Fire, 3=Water, 4=Earth, 5=Dark, 6=Light
-    # (See GranblueEnums::ELEMENTS.)
-    INTERNAL_ELEMENT_NAMES = {
-      0 => 'Null', 1 => 'Wind', 2 => 'Fire', 3 => 'Water',
-      4 => 'Earth', 5 => 'Dark', 6 => 'Light'
-    }.freeze
+    ELEMENT_NAMES = GranblueEnums::ELEMENTS.invert.transform_values(&:to_s).freeze
 
     module_function
 
@@ -76,7 +71,7 @@ module CollectionImport
       when /\Aax_modifier\d_id\z/, 'befoulment_modifier_id'
         resolve_stat_modifier(value)
       when 'element'
-        INTERNAL_ELEMENT_NAMES[value.to_i] || value.to_s
+        ELEMENT_NAMES[value.to_i] || value.to_s
       when 'perpetuity'
         value ? 'Yes' : 'No'
       when /\Aring\d\z/, 'earring'

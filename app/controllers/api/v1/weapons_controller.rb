@@ -5,22 +5,40 @@ module Api
     class WeaponsController < Api::V1::ApiController
       include IdResolvable
       include BatchPreviewable
+      include ImageDownloadOptions
 
-      before_action :set, only: %i[show download_image download_images download_status update raw fetch_wiki]
-      before_action :ensure_editor_role, only: %i[create update validate download_image download_images fetch_wiki batch_preview]
+      # Everything create and update accept, in permit() form. The admin schema
+      # (GET /admin/weapons/schema) publishes it as the writable fields, so the
+      # editor's forms and the strong params come from one list.
+      PERMITTED = [
+        :granblue_id, :name_en, :name_jp, :rarity, :element, :proficiency, :series, :weapon_series_variant_id,
+        :flb, :ulb, :transcendence, :extra, :extra_prerequisite, :limit,
+        :min_hp, :max_hp, :max_hp_flb, :max_hp_ulb,
+        :min_atk, :max_atk, :max_atk_flb, :max_atk_ulb,
+        :max_level, :max_skill_level, :max_awakening_level, :max_exorcism_level,
+        :release_date, :flb_date, :ulb_date, :transcendence_date,
+        :wiki_en, :wiki_ja, :wiki_raw, :gamewith, :kamigame,
+        :recruits, :forged_from, :forge_chain_id, :forge_order, :collab_event_id,
+        { nicknames_en: [], nicknames_jp: [], promotions: [], awakening_ids: [],
+          element_variant_ids: {}, bullet_slots: [] }
+      ].freeze
+
+      before_action :set, only: %i[show download_image download_images download_status update raw fetch_wiki reparse]
+      before_action :ensure_editor_role, only: %i[create update validate download_image download_images download_status fetch_wiki reparse
+                                                  batch_preview raw]
 
       # GET /weapons/:id
       def show
-        render json: WeaponBlueprint.render(@weapon, view: :full)
+        render json: WeaponBlueprint.render(@weapon, view: :full, source_dates: true)
       end
 
       # POST /weapons
       # Creates a new weapon record
       def create
-        weapon = Weapon.new(weapon_params)
+        weapon = Weapon.new(with_wiki_fetch_date(weapon_params))
 
         if weapon.save
-          render json: WeaponBlueprint.render(weapon, view: :full), status: :created
+          render json: WeaponBlueprint.render(weapon, view: :full, source_dates: true), status: :created
         else
           render_validation_error_response(weapon)
         end
@@ -29,9 +47,9 @@ module Api
       # PATCH/PUT /weapons/:id
       # Updates an existing weapon record
       def update
-        if @weapon.update(weapon_params)
+        if @weapon.update(with_wiki_fetch_date(update_params, @weapon))
           @weapon.reload
-          render json: WeaponBlueprint.render(@weapon, view: :full)
+          render json: WeaponBlueprint.render(@weapon, view: :full, source_dates: true)
         else
           render_validation_error_response(@weapon)
         end
@@ -64,20 +82,16 @@ module Api
       # POST /weapons/:id/download_image
       # Synchronously downloads a single image for a weapon
       def download_image
-        size = params[:size]
+        size = validated_download_size(params[:size], Granblue::Downloaders::WeaponDownloader::SIZES)
+        return unless size
+
         transformation = params[:transformation]
         force = params[:force] == true
 
-        # Validate size
-        valid_sizes = Granblue::Downloaders::WeaponDownloader::SIZES
-        unless valid_sizes.include?(size)
-          return render json: { error: "Invalid size. Must be one of: #{valid_sizes.join(', ')}" }, status: :unprocessable_entity
-        end
-
         # Validate transformation for weapons (none, 02, 03)
         valid_transformations = [nil, '', '02', '03']
-        if transformation.present? && !valid_transformations.include?(transformation)
-          return render json: { error: 'Invalid transformation. Must be one of: 02, 03 (or empty for base)' }, status: :unprocessable_entity
+        if transformation.present? && valid_transformations.exclude?(transformation)
+          return render json: { error: 'Invalid transformation. Must be one of: 02, 03 (or empty for base)' }, status: :unprocessable_content
         end
 
         # Build variant ID - weapons don't have suffix for base
@@ -112,7 +126,15 @@ module Api
       # Triggers async image download for a weapon
       def download_images
         force = params.dig(:options, :force) == true
-        size = params.dig(:options, :size) || 'all'
+        size = validated_download_size(params.dig(:options, :size) || 'all',
+                                       Granblue::Downloaders::WeaponDownloader::SIZES, allow_all: true)
+        return unless size
+
+        # Element variant ids become image filenames; rows saved before they
+        # were validated are refused here rather than in the job
+        unless Weapon.valid_element_variant_ids?(@weapon.element_variant_ids)
+          return render json: { error: 'Weapon has invalid element variant ids' }, status: :unprocessable_content
+        end
 
         Rails.logger.info "[WEAPONS] Enqueueing download_images for #{@weapon.id} " \
                           "(granblue_id=#{@weapon.granblue_id}, force=#{force}, size=#{size}, " \
@@ -181,7 +203,7 @@ module Api
         wiki_data = params[:wiki_data] || {}
 
         unless wiki_pages.is_a?(Array) && wiki_pages.any?
-          return render json: { error: 'wiki_pages must be a non-empty array' }, status: :unprocessable_entity
+          return render json: { error: 'wiki_pages must be a non-empty array' }, status: :unprocessable_content
         end
 
         # Limit to 10 pages
@@ -195,31 +217,45 @@ module Api
       end
 
       # POST /weapons/:id/fetch_wiki
-      # Fetches and stores wiki data for this weapon
+      # Fetches the weapon's wiki sources into the stored sources, then rebuilds its skills from
+      # them (the weapon-skill build).
       def fetch_wiki
-        unless @weapon.wiki_en.present?
-          return render json: { error: 'No wiki page configured for this weapon' }, status: :unprocessable_entity
+        return render json: { error: 'No wiki page configured for this weapon' }, status: :unprocessable_content if @weapon.wiki_en.blank?
+
+        begin
+          # The reparse below builds the weapon; the save mustn't queue a second build.
+          Weapon.without_skill_build { Granblue::WikiFetcher.new.fetch_and_store(@weapon) }
+        rescue Granblue::WikiError => e
+          return render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
+        rescue StandardError => e
+          Rails.logger.error "[WEAPONS] Wiki fetch error for #{@weapon.id}: #{e.message}"
+          return render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
         end
 
         begin
-          wiki_text = Granblue::Parsers::Wiki.new.fetch(@weapon.wiki_en)
-
-          # Handle redirects
-          redirect_match = wiki_text.match(/#REDIRECT \[\[(.*?)\]\]/)
-          if redirect_match
-            redirect_target = redirect_match[1]
-            @weapon.update!(wiki_en: redirect_target)
-            wiki_text = Granblue::Parsers::Wiki.new.fetch(redirect_target)
-          end
-
-          @weapon.update!(wiki_raw: wiki_text)
-          render json: WeaponBlueprint.render(@weapon, view: :raw)
-        rescue Granblue::WikiError => e
-          render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
+          Granblue::EntityReparser.new(@weapon).reparse
         rescue StandardError => e
-          Rails.logger.error "[WEAPONS] Wiki fetch error for #{@weapon.id}: #{e.message}"
-          render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
+          Rails.logger.error "[WEAPONS] Skill build error after wiki fetch for #{@weapon.id}: #{e.message}"
+          return render json: { error: "Fetched the wiki page, but rebuilding skills failed: #{e.message}" },
+                        status: :internal_server_error
         end
+        render json: WeaponBlueprint.render(@weapon.reload, view: :raw)
+      end
+
+      # POST /weapons/:id/reparse
+      # Rebuilds the weapon's skills from its stored wiki sources (the weapon-skill build);
+      # refetch=true fetches fresh sources first.
+      def reparse
+        Granblue::EntityReparser.new(@weapon, refetch: params[:refetch] == 'true').reparse
+        render json: WeaponBlueprint.render(@weapon.reload, view: :full, source_dates: true)
+      rescue Granblue::WikiFetcher::MissingPageError, Granblue::EntityReparser::MissingWikiRawError,
+             WeaponSkills::BuildLock::Busy => e
+        render json: { error: e.message }, status: :unprocessable_content
+      rescue Granblue::WikiError => e
+        render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
+      rescue StandardError => e
+        Rails.logger.error "[WEAPONS] Reparse error for #{@weapon.id}: #{e.message}"
+        render json: { error: "Failed to re-parse: #{e.message}" }, status: :internal_server_error
       end
 
       private
@@ -229,19 +265,17 @@ module Api
         render_not_found_response('weapon') unless @weapon
       end
 
+      # The edit form sends back the wikitext it loaded, so a blank wiki_raw means
+      # it failed to load, not a deliberate clear: keep the stored text.
+      def update_params
+        attrs = weapon_params
+        return attrs unless attrs.key?(:wiki_raw)
+
+        attrs[:wiki_raw].blank? && @weapon.source_sha256(:wiki_raw) ? attrs.except(:wiki_raw) : attrs
+      end
+
       def weapon_params
-        params.require(:weapon).permit(
-          :granblue_id, :name_en, :name_jp, :rarity, :element, :proficiency, :series, :new_series, :weapon_series_variant_id,
-          :flb, :ulb, :transcendence, :extra, :extra_prerequisite, :limit, :gacha,
-          :min_hp, :max_hp, :max_hp_flb, :max_hp_ulb,
-          :min_atk, :max_atk, :max_atk_flb, :max_atk_ulb,
-          :max_level, :max_skill_level, :max_awakening_level, :max_exorcism_level,
-          :release_date, :flb_date, :ulb_date, :transcendence_date,
-          :wiki_en, :wiki_ja, :wiki_raw, :gamewith, :kamigame,
-          :recruits, :forged_from, :forge_chain_id, :forge_order,
-          nicknames_en: [], nicknames_jp: [], promotions: [], awakening_ids: [],
-          element_variant_ids: {}, bullet_slots: []
-        )
+        params.expect(weapon: [*PERMITTED])
       end
     end
   end

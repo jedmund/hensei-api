@@ -13,14 +13,14 @@ module Api
       # Primary information
       fields :granblue_id, :element, :proficiency,
              :max_level, :max_skill_level, :max_awakening_level, :max_exorcism_level,
-             :limit, :rarity, :gacha, :promotions, :forge_order, :extra,
+             :limit, :rarity, :promotions, :forge_order, :extra,
              :element_variant_ids
 
       field :bullet_slots, if: ->(_field_name, w, _options) { w.bullet_slots.present? }
 
       # Series - returns full object with flags resolved through variant overrides
       field :series do |w|
-        next nil unless w.weapon_series.present?
+        next nil if w.weapon_series.blank?
 
         {
           id: w.weapon_series_id,
@@ -32,7 +32,9 @@ module Api
           has_weapon_keys: w.effective_has_weapon_keys,
           has_awakening: w.effective_has_awakening,
           augment_type: w.effective_augment_type,
+          ax_type: w.effective_ax_type,
           num_weapon_keys: w.effective_num_weapon_keys,
+          key_slot_min_uncaps: w.weapon_series.key_slot_min_uncaps,
           extra: w.effective_extra,
           element_changeable: w.effective_element_changeable,
           weapon_series_variant_id: w.weapon_series_variant_id,
@@ -56,15 +58,22 @@ module Api
 
       view :preview do
         excludes :name, :proficiency, :max_level, :max_skill_level, :max_awakening_level,
-                 :max_exorcism_level, :limit, :rarity, :gacha, :promotions,
+                 :max_exorcism_level, :limit, :rarity, :promotions,
                  :forge_order, :extra, :series, :promotion_names
       end
 
-      # Minimal view for party list cards — just enough for image rendering
+      # Minimal view for party list cards — just enough for image rendering.
+      # Series is trimmed to id/slug so reps can pick transcendence-stage art.
       view :list do
         excludes :name, :proficiency, :max_level, :max_skill_level, :max_awakening_level,
-                 :max_exorcism_level, :limit, :rarity, :gacha, :promotions,
-                 :forge_order, :extra, :series, :promotion_names
+                 :max_exorcism_level, :limit, :rarity, :promotions,
+                 :forge_order, :extra, :promotion_names
+
+        field :series do |w|
+          next nil if w.weapon_series.blank?
+
+          { id: w.weapon_series_id, slug: w.weapon_series.slug }
+        end
       end
 
       # Minimal view for the element-variant lookup endpoint.
@@ -73,7 +82,7 @@ module Api
       view :variants do
         excludes :name, :element, :proficiency, :max_level, :max_skill_level,
                  :max_awakening_level, :max_exorcism_level, :limit, :rarity,
-                 :gacha, :promotions, :forge_order, :extra, :series,
+                 :promotions, :forge_order, :extra, :series,
                  :promotion_names, :uncap, :bullet_slots
       end
 
@@ -108,7 +117,7 @@ module Api
         include_view :dates
 
         field :forged_from do |w|
-          next nil unless w.forged_from.present?
+          next nil if w.forged_from.blank?
 
           parent = w.base_weapon
           next nil unless parent
@@ -124,10 +133,26 @@ module Api
         end
 
         field :recruits do |w|
-          next nil unless w.recruits.present?
+          next nil if w.recruits.blank?
 
           character = w.recruited_character
           next nil unless character
+
+          series_records = character.ordered_series_records
+          series = if series_records.any?
+                     series_records.map do |record|
+                       {
+                         id: record.id,
+                         slug: record.slug,
+                         name: {
+                           en: record.name_en,
+                           ja: record.name_jp
+                         }
+                       }
+                     end
+                   else
+                     character.series
+                   end
 
           {
             id: character.id,
@@ -135,20 +160,37 @@ module Api
             name: {
               en: character.name_en,
               ja: character.name_jp
-            }
+            },
+            element: character.element,
+            season: character.season,
+            series: series,
+            style_swap: character.style_swap
           }
         end
       end
 
+      SOURCE_DATES = ->(_field, _weapon, options) { options[:source_dates] }
+
       view :full do
         include_view :stats
         include_view :grid
+        # When the stored wikitext was fetched (EN gbf.wiki / JP gbf-wiki.com). Read from
+        # `sources` (a query per weapon), so only when the weapon itself is rendered
+        # (source_dates: true), not for each weapon nested in a party or collection.
+        field :wiki_raw_fetched_at, if: SOURCE_DATES
+        field :wiki_raw_jp_fetched_at, if: SOURCE_DATES
         field :awakenings do |weapon|
           AwakeningBlueprint.render_as_hash(weapon.awakenings)
         end
 
         field :weapon_skills do |weapon|
           WeaponSkillBlueprint.render_as_hash(weapon.weapon_skills)
+        end
+
+        # When the skill build last ran for this weapon (nil: never), so the editor can
+        # tell "not built yet" from "built, and has no skills"
+        field :skills_built_at do |weapon|
+          weapon.weapon_skill_built_at
         end
 
         field :nicknames do |w|
@@ -167,8 +209,19 @@ module Api
 
         fields :gamewith, :kamigame
 
+        # The collab a Collab-only weapon belongs to
+        field :collab_event do |w|
+          next nil if w.collab_event.blank?
+
+          {
+            id: w.collab_event.id,
+            name: { en: w.collab_event.name_en, ja: w.collab_event.name_jp },
+            starts_at: w.collab_event.starts_at
+          }
+        end
+
         field :forge_chain do |w|
-          next nil unless w.forge_chain_id.present?
+          next nil if w.forge_chain_id.blank?
 
           w.forge_chain_weapons.select { |fw| fw.element == w.element }.sort_by(&:forge_order).map do |weapon|
             {

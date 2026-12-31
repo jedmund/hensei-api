@@ -27,14 +27,14 @@ RSpec.describe 'Support Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      ids = json['support_summons'].map { |s| s['id'] }
-      expect(ids).to eq([fire0.id, misc2.id])
+      ids = json['support_summons'].pluck('id')
+      expect(ids).to eq([misc2.id, fire0.id])
     end
 
     it 'serializes section as a string and position as an integer' do
       get "/api/v1/users/#{user.id}/support_summons"
       json = response.parsed_body
-      first = json['support_summons'].first
+      first = json['support_summons'].find { |s| s['id'] == fire0.id }
       expect(first['section']).to eq('fire')
       expect(first['position']).to eq(0)
       expect(first['collection_summon']).to be_present
@@ -69,8 +69,8 @@ RSpec.describe 'Support Summons API', type: :request do
     it 'accepts a username in addition to a UUID' do
       get "/api/v1/users/#{user.username}/support_summons"
       expect(response).to have_http_status(:ok)
-      ids = response.parsed_body['support_summons'].map { |s| s['id'] }
-      expect(ids).to eq([fire0.id, misc2.id])
+      ids = response.parsed_body['support_summons'].pluck('id')
+      expect(ids).to eq([misc2.id, fire0.id])
     end
 
     it 'matches usernames case-insensitively' do
@@ -83,11 +83,11 @@ RSpec.describe 'Support Summons API', type: :request do
     it 'creates a support summon for the current user' do
       cs = create(:collection_summon, user: user)
 
-      expect {
+      expect do
         post '/api/v1/support_summons',
              params: { support_summon: { collection_summon_id: cs.id, section: 'water', position: 1 } }.to_json,
              headers: headers
-      }.to change(SupportSummon, :count).by(1)
+      end.to change(SupportSummon, :count).by(1)
 
       expect(response).to have_http_status(:created)
       json = response.parsed_body
@@ -110,7 +110,7 @@ RSpec.describe 'Support Summons API', type: :request do
            params: { support_summon: { collection_summon_id: foreign_cs.id, section: 'fire', position: 0 } }.to_json,
            headers: headers
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
 
     it 'rejects an out-of-range position' do
@@ -118,7 +118,7 @@ RSpec.describe 'Support Summons API', type: :request do
       post '/api/v1/support_summons',
            params: { support_summon: { collection_summon_id: cs.id, section: 'fire', position: 3 } }.to_json,
            headers: headers
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
     end
   end
 
@@ -147,16 +147,16 @@ RSpec.describe 'Support Summons API', type: :request do
     let!(:row) { create(:support_summon, user: user) }
 
     it 'deletes the slot' do
-      expect {
+      expect do
         delete "/api/v1/support_summons/#{row.id}", headers: headers
-      }.to change(SupportSummon, :count).by(-1)
+      end.to change(SupportSummon, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
   end
 
   describe 'POST /api/v1/support_summons/import' do
-    let!(:fire_summon) { create(:summon, element: 2) }
-    let!(:water_summon) { create(:summon, element: 3) }
+    let!(:fire_summon) { create(:summon, element: 1) }
+    let!(:water_summon) { create(:summon, element: 2) }
 
     it 'imports the parsed extension payload and atomically replaces existing slots' do
       existing_cs = create(:collection_summon, user: user, summon: water_summon)
@@ -174,7 +174,7 @@ RSpec.describe 'Support Summons API', type: :request do
       expect(response).to have_http_status(:ok)
       expect(SupportSummon.find_by(id: stale.id)).to be_nil
       sections = user.support_summons.ordered.pluck(:section)
-      expect(sections).to eq(%w[fire misc])
+      expect(sections).to eq(%w[misc fire])
     end
 
     it 'auto-creates a CollectionSummon when the user does not yet own the imported summon' do
@@ -198,7 +198,7 @@ RSpec.describe 'Support Summons API', type: :request do
            ] }.to_json,
            headers: headers
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body['errors'].first['error']).to include('Unknown GBF section')
     end
 

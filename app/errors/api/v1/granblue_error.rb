@@ -6,6 +6,7 @@ module Api
     class GranblueError < StandardError
       def initialize(data = '')
         @data = data
+        super(message)
       end
 
       def http_status
@@ -17,7 +18,7 @@ module Api
       end
 
       def message
-        @data.present? ? @data : 'Something went wrong'
+        @data.presence || 'Something went wrong'
       end
 
       def to_hash

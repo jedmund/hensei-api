@@ -23,15 +23,11 @@ class Guidebook < ApplicationRecord
                     }
                   }
 
-  def blueprint
-    GuidebookBlueprint
-  end
-
   def display_resource(book)
     book.name_en
   end
 
   def ==(other)
-    self.class == other.class && granblue_id === other.granblue_id
+    self.class == other.class && granblue_id == other.granblue_id
   end
 end

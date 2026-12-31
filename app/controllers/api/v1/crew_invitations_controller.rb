@@ -20,7 +20,7 @@ module Api
       # POST /crews/:crew_id/invitations
       # Send an invitation to a user (officers only)
       def create
-        user = User.find_by(id: params[:user_id]) || User.find_by(username: params[:username])
+        user = User.find_by(id: params[:user_id]) || User.with_username(params[:username]).first
         raise ActiveRecord::RecordNotFound, 'User not found' unless user
         raise CrewErrors::CannotInviteSelfError if user.id == current_user.id
         raise CrewErrors::AlreadyInCrewError if user.crew.present?
@@ -74,11 +74,11 @@ module Api
       private
 
       def set_crew
-        @crew = Crew.find(params[:crew_id])
+        @crew = Crew.find(params.expect(:crew_id))
       end
 
       def set_invitation
-        @invitation = CrewInvitation.find(params[:id])
+        @invitation = CrewInvitation.find(params.expect(:id))
       end
     end
   end

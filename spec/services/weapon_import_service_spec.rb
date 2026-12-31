@@ -22,65 +22,45 @@ RSpec.describe WeaponImportService, type: :service do
   end
 
   let(:ax_weapon) do
-    Weapon.find_by(granblue_id: '1040213900') ||
-      create(:weapon, granblue_id: '1040213900', name_en: 'Celeste Claw Omega')
+    weapon = Weapon.find_by(granblue_id: '1040213900') ||
+             create(:weapon, granblue_id: '1040213900', name_en: 'Celeste Claw Omega')
+    weapon.update!(weapon_series: create(:weapon_series, :with_ax_skills))
+    weapon
   end
 
-  # Create weapon awakenings
-  let!(:awakening_atk) do
+  let(:awakening_atk) do
     Awakening.find_by(slug: 'weapon-atk', object_type: 'Weapon') ||
       create(:awakening, :for_weapon, slug: 'weapon-atk', name_en: 'Attack')
   end
 
-  let!(:awakening_def) do
-    Awakening.find_by(slug: 'weapon-def', object_type: 'Weapon') ||
-      create(:awakening, :for_weapon, slug: 'weapon-def', name_en: 'Defense')
-  end
-
-  let!(:awakening_special) do
-    Awakening.find_by(slug: 'weapon-special', object_type: 'Weapon') ||
-      create(:awakening, :for_weapon, slug: 'weapon-special', name_en: 'Special')
-  end
-
-  let!(:awakening_ca) do
-    Awakening.find_by(slug: 'weapon-ca', object_type: 'Weapon') ||
-      create(:awakening, :for_weapon, slug: 'weapon-ca', name_en: 'C.A.')
-  end
-
-  let!(:awakening_skill) do
-    Awakening.find_by(slug: 'weapon-skill', object_type: 'Weapon') ||
-      create(:awakening, :for_weapon, slug: 'weapon-skill', name_en: 'Skill DMG')
-  end
-
-  let!(:awakening_heal) do
-    Awakening.find_by(slug: 'weapon-heal', object_type: 'Weapon') ||
-      create(:awakening, :for_weapon, slug: 'weapon-heal', name_en: 'Healing')
-  end
-
-  # Create weapon stat modifiers for AX skill tests
-  let!(:ax_atk_modifier) do
+  # Weapon stat modifiers for AX skill tests
+  let(:ax_atk_modifier) do
     WeaponStatModifier.find_by(slug: 'ax_atk') ||
       create(:weapon_stat_modifier, :ax_atk)
   end
 
-  let!(:ax_hp_modifier) do
-    WeaponStatModifier.find_by(slug: 'ax_hp') ||
-      create(:weapon_stat_modifier, :ax_hp)
-  end
-
-  let!(:ax_ca_dmg_modifier) do
+  let(:ax_ca_dmg_modifier) do
     WeaponStatModifier.find_by(slug: 'ax_ca_dmg') ||
-      create(:weapon_stat_modifier,
-             slug: 'ax_ca_dmg',
-             name_en: 'C.A. DMG',
-             category: 'ax',
-             stat: 'ca_dmg',
-             polarity: 1,
-             suffix: '%',
-             game_skill_id: 1591)
+      create(:weapon_stat_modifier, :ax_ca_dmg)
   end
 
+  # One hook, in the original creation order: awakenings, AX modifiers, then weapons
   before do
+    awakening_atk
+    Awakening.find_by(slug: 'weapon-def', object_type: 'Weapon') ||
+      create(:awakening, :for_weapon, slug: 'weapon-def', name_en: 'Defense')
+    Awakening.find_by(slug: 'weapon-special', object_type: 'Weapon') ||
+      create(:awakening, :for_weapon, slug: 'weapon-special', name_en: 'Special')
+    Awakening.find_by(slug: 'weapon-ca', object_type: 'Weapon') ||
+      create(:awakening, :for_weapon, slug: 'weapon-ca', name_en: 'C.A.')
+    Awakening.find_by(slug: 'weapon-skill', object_type: 'Weapon') ||
+      create(:awakening, :for_weapon, slug: 'weapon-skill', name_en: 'Skill DMG')
+    Awakening.find_by(slug: 'weapon-heal', object_type: 'Weapon') ||
+      create(:awakening, :for_weapon, slug: 'weapon-heal', name_en: 'Healing')
+
+    ax_atk_modifier
+    ax_ca_dmg_modifier
+
     standard_weapon
     transcendable_weapon
     awakened_weapon
@@ -303,11 +283,11 @@ RSpec.describe WeaponImportService, type: :service do
                   [
                     {
                       'skill_id' => 1589,  # ATK modifier
-                      'effect_value' => '7',
-                      'show_value' => '7%'
+                      'effect_value' => '3.5',
+                      'show_value' => '3.5%'
                     },
                     {
-                      'skill_id' => 1588,  # HP modifier
+                      'skill_id' => 1591,  # C.A. DMG modifier
                       'effect_value' => '2_4',
                       'show_value' => '4%'
                     }
@@ -326,7 +306,7 @@ RSpec.describe WeaponImportService, type: :service do
 
         weapon = result.created.first
         expect(weapon.ax_modifier1).to eq(ax_atk_modifier)
-        expect(weapon.ax_strength1).to eq(7.0)
+        expect(weapon.ax_strength1).to eq(3.5)
       end
 
       it 'parses second AX skill with underscore format' do
@@ -334,7 +314,7 @@ RSpec.describe WeaponImportService, type: :service do
         result = service.import
 
         weapon = result.created.first
-        expect(weapon.ax_modifier2).to eq(ax_hp_modifier)
+        expect(weapon.ax_modifier2).to eq(ax_ca_dmg_modifier)
         expect(weapon.ax_strength2).to eq(4.0)
       end
     end
@@ -372,6 +352,98 @@ RSpec.describe WeaponImportService, type: :service do
         weapon = result.created.first
         expect(weapon.ax_modifier1).to eq(ax_ca_dmg_modifier)
         expect(weapon.ax_strength1).to eq(5.5)
+      end
+    end
+
+    # Excerpts from a real party-deck response (deck "Gold3")
+    context 'with a Skill DMG Cap AX roll' do
+      let!(:ax_skill_cap_modifier) { create(:weapon_stat_modifier, :ax_skill_cap) }
+
+      let(:game_data) do
+        {
+          'list' => [
+            {
+              'param' => {
+                'id' => '77777777',
+                'image_id' => '1040213900',
+                'evolution' => 5,
+                'phase' => 0,
+                'augment_skill_info' => [[
+                  { 'depth' => nil, 'effect_value' => '2.5', 'show_value' => '+2.5%', 'skill_id' => 1589 },
+                  { 'depth' => nil, 'effect_value' => '1', 'show_value' => '+1%', 'skill_id' => 1598 }
+                ]],
+                'augment_skill_icon_image' => %w[ex_skill_atk ex_skill_ab_limit],
+                'odiant' => { 'exorcision_level' => 0, 'is_odiant_weapon' => false, 'max_exorcision_level' => 0,
+                              'reduction_effect_value' => 0 },
+                'skill_level' => '20'
+              },
+              'master' => { 'id' => '1040213900' }
+            }
+          ]
+        }
+      end
+
+      it 'maps skill_id 1598 to ax_skill_cap and stores the skill level' do
+        result = described_class.new(user, game_data).import
+
+        expect(result.errors).to be_empty
+        weapon = result.created.first
+        expect(weapon.ax_modifier1).to eq(ax_atk_modifier)
+        expect(weapon.ax_strength1).to eq(2.5)
+        expect(weapon.ax_modifier2).to eq(ax_skill_cap_modifier)
+        expect(weapon.ax_strength2).to eq(1.0)
+        expect(weapon.skill_level).to eq(20)
+        expect(weapon.befoulment_permeation).to be_nil
+      end
+    end
+
+    context 'with an Odious weapon' do
+      let!(:befoulment_modifier) { create(:weapon_stat_modifier, :befoul_atk_down) }
+      let!(:odious_weapon) do
+        Weapon.find_by(granblue_id: '1040220800') ||
+          create(:weapon, :odiant, granblue_id: '1040220800', name_en: 'Demonspear of Prosperity Verboten')
+      end
+
+      let(:param) do
+        {
+          'id' => '88888888',
+          'image_id' => '1040220800',
+          'evolution' => 4,
+          'phase' => 0,
+          'augment_skill_info' => [[{ 'depth' => 2, 'effect_value' => 6.2, 'show_value' => '-6.2%', 'skill_id' => 2873 }]],
+          'augment_skill_icon_image' => ['ex_skill_atk_down'],
+          'odiant' => { 'exorcision_level' => 5, 'is_odiant_weapon' => true, 'max_exorcision_level' => 5,
+                        'reduction_effect_value' => 180 },
+          'skill_level' => '15'
+        }
+      end
+      let(:game_data) { { 'list' => [{ 'param' => param, 'master' => { 'id' => '1040220800' } }] } }
+
+      it 'stores the befoulment, permeation, exorcision and skill levels' do
+        result = described_class.new(user, game_data).import
+
+        expect(result.errors).to be_empty
+        weapon = result.created.first
+        expect(weapon.befoulment_modifier).to eq(befoulment_modifier)
+        # effect_value is the magnitude; the sign is only in show_value
+        expect(weapon.befoulment_strength).to eq(6.2)
+        expect(weapon.befoulment_permeation).to eq(2)
+        expect(weapon.exorcism_level).to eq(5)
+        expect(weapon.skill_level).to eq(15)
+        expect(weapon.ax_modifier1).to be_nil
+      end
+
+      it 'keeps stored permeation and skill level when the game omits them' do
+        existing = create(:collection_weapon, user: user, weapon: odious_weapon, game_id: '88888888',
+                                              befoulment_permeation: 4, skill_level: 12)
+        param['augment_skill_info'][0][0].delete('depth')
+        param.delete('skill_level')
+
+        described_class.new(user, game_data, update_existing: true).import
+
+        expect(existing.reload.befoulment_permeation).to eq(4)
+        expect(existing.skill_level).to eq(12)
+        expect(existing.exorcism_level).to eq(5)
       end
     end
 
@@ -692,6 +764,27 @@ RSpec.describe WeaponImportService, type: :service do
     end
   end
 
+  describe '#preview_deletions with a game filter' do
+    let(:fire_weapon) { create(:weapon, element: 1) }
+    let(:water_weapon) { create(:weapon, element: 2) }
+    let!(:fire_copy) { create(:collection_weapon, user: user, weapon: fire_weapon, game_id: '8001') }
+    let(:game_data) { { 'list' => [{ 'param' => { 'id' => '8999' }, 'master' => { 'id' => fire_weapon.granblue_id } }] } }
+
+    before { create(:collection_weapon, user: user, weapon: water_weapon, game_id: '8002') }
+
+    it "scopes deletions to the game's element ids" do
+      service = described_class.new(user, game_data, filter: { 'element_ids' => [1] })
+
+      expect(service.preview_deletions).to contain_exactly(fire_copy)
+    end
+
+    it 'converts the old element numbers an earlier extension build sends' do
+      service = described_class.new(user, game_data, filter: { 'elements' => [2] }) # old Fire
+
+      expect(service.preview_deletions).to contain_exactly(fire_copy)
+    end
+  end
+
   describe 'element-changeable weapons' do
     let(:ccw_series) do
       WeaponSeries.find_by(slug: 'class-champion') ||
@@ -707,12 +800,12 @@ RSpec.describe WeaponImportService, type: :service do
              element: 0,
              weapon_series: ccw_series,
              element_variant_ids: {
-               '1' => '1040005500', # Wind
-               '2' => '1040005200', # Fire (same as base granblue_id)
-               '3' => '1040005300', # Water
-               '4' => '1040005400', # Earth
-               '5' => '1040005700', # Dark
-               '6' => '1040005600'  # Light
+               '1' => '1040005200', # Fire (same as base granblue_id)
+               '2' => '1040005300', # Water
+               '3' => '1040005400', # Earth
+               '4' => '1040005500', # Wind
+               '5' => '1040005600', # Light
+               '6' => '1040005700'  # Dark
              })
     end
 
@@ -734,15 +827,15 @@ RSpec.describe WeaponImportService, type: :service do
 
     before { ccw_weapon }
 
-    context 'variant resolution' do
+    describe 'variant resolution' do
       it 'resolves a non-base variant ID to the base weapon record' do
         # Wind variant 1040005500 does NOT exist as a granblue_id in the weapons table.
         # It should be resolved to the Skofnung record via element_variant_ids JSONB.
         expect(Weapon.find_by(granblue_id: '1040005500')).to be_nil
 
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 5001, image_id: '1040005500')
-        ] }).import
+                                       weapon_item(game_id: 5001, image_id: '1040005500')
+                                     ] }).import
 
         expect(result.errors).to be_empty
         expect(result.created.size).to eq(1)
@@ -756,8 +849,8 @@ RSpec.describe WeaponImportService, type: :service do
         # Fire variant is 1040005200, which is the same as the base granblue_id.
         # It should still resolve and set the correct element.
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 5002, image_id: '1040005200')
-        ] }).import
+                                       weapon_item(game_id: 5002, image_id: '1040005200')
+                                     ] }).import
 
         expect(result.errors).to be_empty
         expect(result.created.first.weapon_id).to eq(ccw_weapon.id)
@@ -765,57 +858,57 @@ RSpec.describe WeaponImportService, type: :service do
 
       it 'returns an error for an image_id that matches no weapon or variant' do
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 5003, image_id: '9999999999')
-        ] }).import
+                                       weapon_item(game_id: 5003, image_id: '9999999999')
+                                     ] }).import
 
         expect(result.created).to be_empty
         expect(result.errors.first[:error]).to eq('Weapon not found')
       end
     end
 
-    context 'element assignment' do
+    describe 'element assignment' do
       it 'stores the correct element for each variant' do
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 6001, image_id: '1040005500'), # Wind = 1
-          weapon_item(game_id: 6002, image_id: '1040005300'), # Water = 3
-          weapon_item(game_id: 6003, image_id: '1040005700')  # Dark = 5
-        ] }).import
+                                       weapon_item(game_id: 6001, image_id: '1040005500'), # Wind = 4
+                                       weapon_item(game_id: 6002, image_id: '1040005300'), # Water = 2
+                                       weapon_item(game_id: 6003, image_id: '1040005700')  # Dark = 6
+                                     ] }).import
 
         expect(result.errors).to be_empty
 
         by_game_id = result.created.index_by(&:game_id)
-        expect(by_game_id['6001'].element).to eq(1)
-        expect(by_game_id['6002'].element).to eq(3)
-        expect(by_game_id['6003'].element).to eq(5)
+        expect(by_game_id['6001'].element).to eq(4)
+        expect(by_game_id['6002'].element).to eq(2)
+        expect(by_game_id['6003'].element).to eq(6)
       end
 
       it 'stores the correct element when variant ID matches base granblue_id' do
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 6004, image_id: '1040005200') # Fire = 2
-        ] }).import
+                                       weapon_item(game_id: 6004, image_id: '1040005200') # Fire = 1
+                                     ] }).import
 
-        expect(result.created.first.element).to eq(2)
+        expect(result.created.first.element).to eq(1)
       end
 
       it 'does not set element for non-element-changeable weapons' do
         result = described_class.new(user, { 'list' => [
-          weapon_item(game_id: 6005, image_id: standard_weapon.granblue_id)
-        ] }).import
+                                       weapon_item(game_id: 6005, image_id: standard_weapon.granblue_id)
+                                     ] }).import
 
         expect(result.created.first.element).to be_nil
       end
 
       it 'persists element to the database' do
         described_class.new(user, { 'list' => [
-          weapon_item(game_id: 6006, image_id: '1040005400') # Earth = 4
-        ] }).import
+                              weapon_item(game_id: 6006, image_id: '1040005400') # Earth = 3
+                            ] }).import
 
         cw = user.collection_weapons.find_by(game_id: '6006')
-        expect(cw.element).to eq(4)
+        expect(cw.element).to eq(3)
       end
     end
 
-    context 'multiple variants of the same weapon' do
+    context 'with multiple variants of the same weapon' do
       it 'creates separate collection records for each element variant' do
         data = { 'list' => [
           weapon_item(game_id: 7001, image_id: '1040005500'), # Wind
@@ -836,7 +929,7 @@ RSpec.describe WeaponImportService, type: :service do
         game_ids = result.created.map(&:game_id)
         elements = result.created.map(&:element).sort
         expect(game_ids).to contain_exactly('7001', '7002', '7003')
-        expect(elements).to eq([1, 2, 6]) # Wind, Fire, Light
+        expect(elements).to eq([1, 4, 5]) # Fire, Wind, Light
       end
 
       it 'can re-import the same variants without duplicating (skip by game_id)' do
@@ -851,32 +944,32 @@ RSpec.describe WeaponImportService, type: :service do
         second_result = described_class.new(user, data).import
         expect(second_result.created.size).to eq(0)
         expect(second_result.skipped.size).to eq(2)
-        expect(second_result.skipped.map { |s| s[:reason] }).to all(eq('Already exists'))
+        expect(second_result.skipped.pluck(:reason)).to all(eq('Already exists'))
       end
     end
 
-    context 'updating existing element variants' do
+    context 'when updating existing element variants' do
       it 'updates uncap_level on existing variant when update_existing is true' do
         # First import at uncap 3
         described_class.new(user, { 'list' => [
-          weapon_item(game_id: 8001, image_id: '1040005500', evolution: '3')
-        ] }).import
+                              weapon_item(game_id: 8001, image_id: '1040005500', evolution: '3')
+                            ] }).import
 
         cw = user.collection_weapons.find_by(game_id: '8001')
         expect(cw.uncap_level).to eq(3)
 
         # Re-import same game_id at uncap 5
         described_class.new(user, { 'list' => [
-          weapon_item(game_id: 8001, image_id: '1040005500', evolution: '5')
-        ] }, update_existing: true).import
+                              weapon_item(game_id: 8001, image_id: '1040005500', evolution: '5')
+                            ] }, update_existing: true).import
 
         cw.reload
         expect(cw.uncap_level).to eq(5)
-        expect(cw.element).to eq(1) # Wind element preserved
+        expect(cw.element).to eq(4) # Wind element preserved
       end
     end
 
-    context 'mixed import with regular and element-changeable weapons' do
+    context 'with a mix of regular and element-changeable weapons' do
       it 'correctly handles both types in a single import' do
         data = { 'list' => [
           weapon_item(game_id: 9001, image_id: standard_weapon.granblue_id),
@@ -896,9 +989,9 @@ RSpec.describe WeaponImportService, type: :service do
 
         # Element variants: correct weapon and element
         expect(by_game_id['9002'].weapon_id).to eq(ccw_weapon.id)
-        expect(by_game_id['9002'].element).to eq(1) # Wind
+        expect(by_game_id['9002'].element).to eq(4) # Wind
         expect(by_game_id['9003'].weapon_id).to eq(ccw_weapon.id)
-        expect(by_game_id['9003'].element).to eq(4) # Earth
+        expect(by_game_id['9003'].element).to eq(3) # Earth
       end
     end
   end
@@ -972,8 +1065,62 @@ RSpec.describe WeaponImportService, type: :service do
       updates = described_class.new(user, { 'list' => [item_awakened] }).preview_updates
 
       expect(updates.size).to eq(1)
-      fields = updates.first[:changes].map { |c| c[:field] }
+      fields = updates.first[:changes].pluck(:field)
       expect(fields).to include('awakening_id', 'awakening_level')
+    end
+  end
+
+  describe 'result entries' do
+    let(:weapon) { create(:weapon) }
+
+    # Errors go back to the extension verbatim, so their keys are part of the API.
+    def game_item(game_id, granblue_id, **param)
+      { 'param' => { 'id' => game_id, 'image_id' => granblue_id, 'evolution' => 3, 'phase' => 0, **param },
+        'master' => { 'id' => granblue_id } }
+    end
+
+    it 'records skips by game id' do
+      create(:collection_weapon, user: user, weapon: weapon, game_id: '1')
+      result = described_class.new(user, { 'list' => [game_item(1, weapon.granblue_id), game_item(2, weapon.granblue_id)] },
+                                   conflict_resolutions: { '2' => 'skip' }).import
+
+      expect(result.skipped).to eq([{ game_id: 1, reason: 'Already exists' }, { game_id: 2, reason: 'Skipped by user' }])
+    end
+
+    it 'records a failed save with the catalog granblue_id' do
+      result = described_class.new(user, { 'list' => [game_item(1, weapon.granblue_id, 'evolution' => 5, 'phase' => 2)] })
+                              .import
+
+      expect(result.errors).to eq([{ game_id: 1, granblue_id: weapon.granblue_id,
+                                     error: 'Transcendence step not available for this weapon' }])
+    end
+
+    it 'records an exception with the item index' do
+      service = described_class.new(user, { 'list' => [game_item(7, weapon.granblue_id)] })
+      allow(service).to receive(:build_attrs).and_raise(StandardError, 'boom')
+      result = service.import
+
+      expect(result.errors).to eq([{ index: 0, game_id: 7, error: 'boom' }])
+      expect(result.success?).to be false
+    end
+
+    it 'keeps the items that worked when another one raises' do
+      other = create(:weapon)
+      service = described_class.new(user, { 'list' => [game_item(1, other.granblue_id), game_item(2, weapon.granblue_id)] })
+      allow(service).to receive(:build_attrs).and_call_original
+      allow(service).to receive(:build_attrs).with(anything, other).and_raise(StandardError, 'boom')
+
+      result = service.import
+
+      expect(result.created.map(&:game_id)).to eq(['2'])
+      expect(user.collection_weapons.pluck(:game_id)).to eq(['2'])
+    end
+
+    it 'answers an empty list with a single message' do
+      result = described_class.new(user, { 'list' => [] }).import
+
+      expect(result.to_h).to eq(success?: false, created: [], updated: [], skipped: [],
+                                errors: ['No weapon items found in data'], reconciliation: nil)
     end
   end
 end

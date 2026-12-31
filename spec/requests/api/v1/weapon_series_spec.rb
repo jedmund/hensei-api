@@ -66,9 +66,9 @@ RSpec.describe 'Api::V1::WeaponSeries', type: :request do
     end
 
     it 'creates a series as editor and returns it' do
-      expect {
+      expect do
         post '/api/v1/weapon_series', params: valid_params.to_json, headers: editor_headers
-      }.to change(WeaponSeries, :count).by(1)
+      end.to change(WeaponSeries, :count).by(1)
       expect(response).to have_http_status(:created)
 
       json = response.parsed_body
@@ -100,14 +100,39 @@ RSpec.describe 'Api::V1::WeaponSeries', type: :request do
           headers: user_headers
       expect(response).to have_http_status(:unauthorized)
     end
+
+    it "sets the key slots' unlock uncaps" do
+      put "/api/v1/weapon_series/#{series.id}",
+          params: { weapon_series: { num_weapon_keys: 2, key_slot_min_uncaps: [4, 5] } }.to_json,
+          headers: editor_headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['key_slot_min_uncaps']).to eq([4, 5])
+      expect(series.reload.key_slot_min_uncaps).to eq([4, 5])
+    end
+
+    it 'rejects more unlock uncaps than key slots' do
+      put "/api/v1/weapon_series/#{series.id}",
+          params: { weapon_series: { num_weapon_keys: 1, key_slot_min_uncaps: [4, 5] } }.to_json,
+          headers: editor_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(series.reload.key_slot_min_uncaps).to eq([])
+    end
+
+    it 'rejects a transcendence unlock uncap' do
+      put "/api/v1/weapon_series/#{series.id}",
+          params: { weapon_series: { num_weapon_keys: 1, key_slot_min_uncaps: [6] } }.to_json,
+          headers: editor_headers
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(series.reload.key_slot_min_uncaps).to eq([])
+    end
   end
 
   describe 'DELETE /api/v1/weapon_series/:id' do
     it 'deletes a series without dependencies' do
       series = create(:weapon_series)
-      expect {
+      expect do
         delete "/api/v1/weapon_series/#{series.id}", headers: editor_headers
-      }.to change(WeaponSeries, :count).by(-1)
+      end.to change(WeaponSeries, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
 
@@ -115,7 +140,7 @@ RSpec.describe 'Api::V1::WeaponSeries', type: :request do
       series = create(:weapon_series)
       create(:weapon, weapon_series: series)
       delete "/api/v1/weapon_series/#{series.id}", headers: editor_headers
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(response.parsed_body['error']['code']).to eq('has_dependencies')
     end
 

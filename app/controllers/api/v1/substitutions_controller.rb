@@ -12,34 +12,27 @@ module Api
       before_action :authorize_party!
       before_action :set_substitution, only: %i[update destroy]
 
-      # Park value added to every row's position during the two-pass reorder.
-      # Has to be above the validated max (10) so the temporary slot never
-      # collides with a valid final position; 100 leaves plenty of headroom.
-      REORDER_PARK_OFFSET = 100
-
       def create
         grid_type = substitution_params[:grid_type]
         grid_id = substitution_params[:grid_id]
         item_id = substitution_params[:item_id]
 
         grid_class = grid_class_for(grid_type)
-        return render json: { error: "invalid grid_type: #{grid_type}" }, status: :unprocessable_entity unless grid_class
+        return render json: { error: "invalid grid_type: #{grid_type}" }, status: :unprocessable_content unless grid_class
 
         grid_item = grid_class.where(party: @party).find_by(id: grid_id)
         return render_not_found_response('grid item') unless grid_item
 
         item_fk = item_foreign_key(grid_type)
         canonical = ITEM_CLASS_FOR_GRID[grid_type]&.find_by(id: item_id)
-        unless canonical
-          return render json: { error: "unknown item_id: #{item_id}" }, status: :unprocessable_entity
-        end
+        return render json: { error: "unknown item_id: #{item_id}" }, status: :unprocessable_content unless canonical
 
         substitution = ApplicationRecord.transaction do
           substitute = grid_class.create!(
             party: @party,
             item_fk => item_id,
             position: grid_item.position,
-            uncap_level: max_uncap_level_for(grid_type, canonical),
+            uncap_level: canonical.max_uncap_level,
             is_substitute: true
           )
 
@@ -65,16 +58,14 @@ module Api
         # parallel requests claimed the same position (caught by
         # index_substitutions_on_slot_position). The user-visible error is the
         # same in both cases.
-        render json: { error: DUPLICATE_ERROR }, status: :unprocessable_entity
+        render json: { error: DUPLICATE_ERROR }, status: :unprocessable_content
       rescue ActiveRecord::InvalidForeignKey
         render json: { error: "unknown item_id: #{params.dig(:substitution, :item_id)}" },
-               status: :unprocessable_entity
+               status: :unprocessable_content
       end
 
       def update
-        if substitution_params[:position].blank?
-          return render json: { error: 'position is required' }, status: :unprocessable_entity
-        end
+        return render json: { error: 'position is required' }, status: :unprocessable_content if substitution_params[:position].blank?
 
         ApplicationRecord.transaction do
           @substitution.update!(position: substitution_params[:position])
@@ -85,7 +76,7 @@ module Api
         render json: SubstitutionBlueprint.render(@substitution)
       rescue ActiveRecord::RecordNotUnique
         render json: { error: 'another substitution already occupies that position' },
-               status: :unprocessable_entity
+               status: :unprocessable_content
       end
 
       def destroy
@@ -108,82 +99,17 @@ module Api
       # caller must include all of the slot's substitutions; partial batches
       # are rejected so we never have to reconcile rows we didn't touch.
       def reorder
-        raw_entries = params[:substitutions]
-        if raw_entries.blank?
-          return render json: { error: 'substitutions array required' },
-                        status: :unprocessable_entity
-        end
-
-        entries = raw_entries.map do |e|
-          e.is_a?(ActionController::Parameters) ? e.permit(:id, :position).to_h : e.to_h
-        end
-        ids = entries.map { |e| e['id'] || e[:id] }
-        positions = entries.map { |e| (e['position'] || e[:position]).to_i }
-
-        if (validation_error = validate_reorder_batch(ids, positions))
-          return render json: { error: validation_error }, status: :unprocessable_entity
-        end
-
-        substitutions = Substitution.where(id: ids).to_a
-        if substitutions.length != ids.length
-          return render json: { error: 'unknown substitution id(s)' },
-                        status: :unprocessable_entity
-        end
-
-        # Cross-party access is rendered as not-found rather than 403 to avoid
-        # leaking which ids exist in other parties — matches set_substitution.
-        if substitutions.any? { |s| s.grid&.party_id != @party.id }
-          return render_not_found_response('substitution')
-        end
-
-        slot_keys = substitutions.map { |s| [s.grid_type, s.grid_id] }.uniq
-        if slot_keys.length > 1
-          return render json: { error: 'all entries must belong to the same slot' },
-                        status: :unprocessable_entity
-        end
-
-        grid_type, grid_id = slot_keys.first
-        existing_ids = Substitution.where(grid_type: grid_type, grid_id: grid_id).pluck(:id)
-        if existing_ids.sort != ids.sort
-          return render json: { error: 'reorder batch must cover all substitutions in the slot' },
-                        status: :unprocessable_entity
-        end
-
-        ApplicationRecord.transaction do
-          # Two-pass write to dodge the unique index on
-          # (grid_type, grid_id, position): park every row at position+100
-          # (well above the validated max), then restamp the final positions.
-          # update_all bypasses validation so the temporary value is allowed;
-          # the second pass uses update! so the [0,9] validator still fires.
-          Substitution.where(id: ids).update_all("position = position + #{REORDER_PARK_OFFSET}")
-
-          by_id = Substitution.where(id: ids).index_by(&:id)
-          entries.each do |e|
-            id = e['id'] || e[:id]
-            by_id[id].update!(position: (e['position'] || e[:position]).to_i)
-          end
-          @party.mark_updated!
-          # Reorder runs on a single primary slot — fan out the new order to
-          # any siblings sharing the notes sync group.
-          primary = grid_type.constantize.find_by(id: grid_id)
-          NotesSync.propagate_substitutions!(primary) if primary
-        end
-
-        ordered = Substitution.where(grid_type: grid_type, grid_id: grid_id).order(:position)
+        ordered = SubstitutionReorder.new(@party, params[:substitutions]).call
         render json: SubstitutionBlueprint.render(ordered)
+      rescue SubstitutionReorder::Invalid => e
+        render json: { error: e.message }, status: :unprocessable_content
+      rescue SubstitutionReorder::NotFound
+        render_not_found_response('substitution')
       rescue ActiveRecord::RecordNotUnique
-        render json: { error: 'position collision' }, status: :unprocessable_entity
+        render json: { error: 'position collision' }, status: :unprocessable_content
       end
 
       private
-
-      def validate_reorder_batch(ids, positions)
-        return 'duplicate ids in batch' if ids.length != ids.uniq.length
-        return 'duplicate positions in batch' if positions.length != positions.uniq.length
-        return 'position must be in [0, 10)' if positions.any? { |p| p.negative? || p >= 10 }
-
-        nil
-      end
 
       def set_party
         party_id = params[:party_id] || params.dig(:substitution, :party_id)
@@ -197,9 +123,7 @@ module Api
       end
 
       def substitution_params
-        params.require(:substitution).permit(
-          :grid_type, :grid_id, :item_id, :position, :party_id
-        )
+        params.expect(substitution: %i[grid_type grid_id item_id position])
       end
 
       # Counts existing rows rather than MAX+1: after deletes, MAX+1 can produce
@@ -215,12 +139,14 @@ module Api
         'GridWeapon' => :weapon_id,
         'GridSummon' => :summon_id
       }.freeze
+      private_constant :GRID_TYPE_FOREIGN_KEYS
 
       ITEM_CLASS_FOR_GRID = {
         'GridCharacter' => Character,
         'GridWeapon' => Weapon,
         'GridSummon' => Summon
       }.freeze
+      private_constant :ITEM_CLASS_FOR_GRID
 
       def item_foreign_key(grid_type)
         GRID_TYPE_FOREIGN_KEYS[grid_type]
@@ -231,50 +157,6 @@ module Api
         return nil unless GRID_TYPE_FOREIGN_KEYS.key?(grid_type)
 
         grid_type.constantize
-      end
-
-      # Derives the natural max uncap for the canonical item so a substitute is
-      # created at the same ceiling its real counterpart would use, rather than
-      # the previous hardcoded 0.
-      def max_uncap_level_for(grid_type, canonical)
-        case grid_type
-        when 'GridWeapon'
-          weapon_max_uncap(canonical)
-        when 'GridCharacter'
-          character_max_uncap(canonical)
-        when 'GridSummon'
-          summon_max_uncap(canonical)
-        end
-      end
-
-      def weapon_max_uncap(weapon)
-        return 6 if weapon.transcendence
-        return 5 if weapon.ulb
-        return 4 if weapon.flb
-
-        3
-      end
-
-      def character_max_uncap(character)
-        if character.special
-          return 5 if character.transcendence
-          return 4 if character.flb
-
-          3
-        else
-          return 6 if character.transcendence
-          return 5 if character.flb
-
-          4
-        end
-      end
-
-      def summon_max_uncap(summon)
-        return 6 if summon.transcendence
-        return 5 if summon.ulb
-        return 4 if summon.flb
-
-        3
       end
     end
   end

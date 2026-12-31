@@ -25,7 +25,7 @@ require 'rspec/rails'
 # ending in _spec.rb) are automatically required here. This is useful for custom
 # matchers, macros, and shared contexts.
 # -----------------------------------------------------------------------------
-Dir[Rails.root.join('spec', 'support', '**', '*.rb')].sort.each { |f| require f }
+Rails.root.glob('spec/support/**/*.rb').each { |f| require f }
 
 # -----------------------------------------------------------------------------
 # Check for Pending Migrations:
@@ -79,14 +79,23 @@ RSpec.configure do |config|
   #
   # This ensures that your canonical CSV data is loaded before your tests run.
   # -----------------------------------------------------------------------------
+  # Rate limit counters are shared process state; start each example clean.
+  config.before do
+    Rails.application.config.x.rate_limit_store.clear
+  end
+
   config.before(:suite) do
-    load Rails.root.join('db', 'seed', 'canonical.rb')
+    load Rails.root.join('db/seed/canonical.rb')
 
     # Run data migrations so test DB has element_variant_ids etc.
-    Dir[Rails.root.join('db', 'data', '*.rb')].sort.each do |migration_file|
+    Rails.root.glob('db/data/*.rb').each do |migration_file|
       load migration_file
     end
     PopulateElementVariantIds.new.up
+    # Its keys are the old element numbers; move them to the game's, as production did.
+    ActiveRecord::Migration.suppress_messages do
+      RenumberEnumsToGameIds.new.send(:remap_element_variant_ids, RenumberEnumsToGameIds::ELEMENT)
+    end
   end
 
   # -----------------------------------------------------------------------------

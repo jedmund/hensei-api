@@ -117,6 +117,45 @@ RSpec.describe Granblue::Parsers::CharacterSkillParser do
         end
       end
     end
+
+    context 'with a weapon-skill backline passive' do
+      let(:wiki_raw) do
+        <<~WIKI
+          {{Character
+          |s_abilitycount=1
+          |sa_name=Selas Arche
+          |sa_desc=20% boost to Light's, Thunder's, Zion's, and Knightcode's skill effects. (Takes effect even when Sandalphon is a sub ally.)
+          }}
+        WIKI
+      end
+
+      it 'keeps the same effects, with the same ids, whenever the character is reparsed' do
+        character = create(:character, granblue_id: '3990515000', element: 5, wiki_raw: wiki_raw)
+        effects = SkillEffect.joins(character_skill_version: :character_skill)
+                             .where(character_skills: { character_id: character.id })
+                             .effect_weapon_skill_boost
+
+        ids = Array.new(2) do
+          described_class.new(character).parse(persist: true)
+          expect(effects.pluck(:frame, :element, :amount)).to contain_exactly(
+            ['normal', 'light', '20.0'], ['omega', 'light', '20.0']
+          )
+          effects.order(:id).pluck(:id)
+        end
+        expect(ids.uniq.size).to eq(1)
+      end
+
+      it 'does not apply Light Grand Sandalphon data to an Earth character' do
+        character = create(:character, granblue_id: '3990312000', element: 3, wiki_raw: wiki_raw)
+
+        described_class.new(character).parse(persist: true)
+
+        effects = SkillEffect.joins(character_skill_version: :character_skill)
+                             .where(character_skills: { character_id: character.id })
+                             .effect_weapon_skill_boost
+        expect(effects).to be_empty
+      end
+    end
   end
 
   # Builds each sample character, populates the Status catalog through the real

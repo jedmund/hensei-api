@@ -15,16 +15,16 @@ RSpec.describe 'Api::V1::UserParties', type: :request do
   let(:unauth_headers) { { 'Content-Type' => 'application/json' } }
 
   describe 'GET /api/v1/users/:user_id/parties' do
-    let!(:public_party) { create(:party, user: user, visibility: 1, raid: raid, element: 1) }
-    let!(:unlisted_party) { create(:party, user: user, visibility: 2, raid: raid, element: 2) }
-    let!(:private_party) { create(:party, user: user, visibility: 3, raid: raid, element: 1) }
+    let!(:public_party) { create(:party, user: user, visibility: 1, raid: raid, element: 4) }
+    let!(:unlisted_party) { create(:party, user: user, visibility: 2, raid: raid, element: 1) }
+    let!(:private_party) { create(:party, user: user, visibility: 3, raid: raid, element: 4) }
 
     context 'as the owner' do
       it 'returns all parties including private' do
         get "/api/v1/users/#{user.username}/parties", headers: auth_headers
         expect(response).to have_http_status(:ok)
 
-        ids = response.parsed_body['results'].map { |p| p['id'] }
+        ids = response.parsed_body['results'].pluck('id')
         expect(ids).to include(public_party.id, unlisted_party.id, private_party.id)
       end
     end
@@ -41,7 +41,7 @@ RSpec.describe 'Api::V1::UserParties', type: :request do
         get "/api/v1/users/#{user.username}/parties", headers: other_headers
         expect(response).to have_http_status(:ok)
 
-        ids = response.parsed_body['results'].map { |p| p['id'] }
+        ids = response.parsed_body['results'].pluck('id')
         expect(ids).to include(public_party.id)
         expect(ids).not_to include(private_party.id)
       end
@@ -52,18 +52,28 @@ RSpec.describe 'Api::V1::UserParties', type: :request do
         get "/api/v1/users/#{user.username}/parties", headers: unauth_headers
         expect(response).to have_http_status(:ok)
 
-        ids = response.parsed_body['results'].map { |p| p['id'] }
+        ids = response.parsed_body['results'].pluck('id')
         expect(ids).to include(public_party.id)
         expect(ids).not_to include(private_party.id)
       end
     end
 
-    context 'with element filter' do
-      it 'filters parties by element' do
-        get "/api/v1/users/#{user.username}/parties", params: { element: 1 }, headers: auth_headers
+    context 'with the username in a different case' do
+      it 'finds the user' do
+        get "/api/v1/users/#{user.username.upcase}/parties", headers: unauth_headers
         expect(response).to have_http_status(:ok)
 
-        ids = response.parsed_body['results'].map { |p| p['id'] }
+        ids = response.parsed_body['results'].pluck('id')
+        expect(ids).to include(public_party.id)
+      end
+    end
+
+    context 'with element filter' do
+      it 'filters parties by element' do
+        get "/api/v1/users/#{user.username}/parties", params: { element: 4 }, headers: auth_headers
+        expect(response).to have_http_status(:ok)
+
+        ids = response.parsed_body['results'].pluck('id')
         expect(ids).to include(public_party.id, private_party.id)
         expect(ids).not_to include(unlisted_party.id)
       end
@@ -77,13 +87,13 @@ RSpec.describe 'Api::V1::UserParties', type: :request do
         get "/api/v1/users/#{user.username}/parties", params: { raid: raid.id }, headers: auth_headers
         expect(response).to have_http_status(:ok)
 
-        ids = response.parsed_body['results'].map { |p| p['id'] }
+        ids = response.parsed_body['results'].pluck('id')
         expect(ids).to include(public_party.id)
         expect(ids).not_to include(other_raid_party.id)
       end
     end
 
-    context 'pagination' do
+    context 'with pagination' do
       it 'includes pagination metadata' do
         get "/api/v1/users/#{user.username}/parties", headers: auth_headers
         expect(response).to have_http_status(:ok)

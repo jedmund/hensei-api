@@ -69,6 +69,10 @@
 #   @return [Array<Favorite>] the favorites that include this party.
 class Party < ApplicationRecord
   include GranblueEnums
+  include SolomonisParty
+  include Party::Visibility
+  include Party::Ranking
+  include Party::CollectionLinks
 
   alias_attribute :ultimate_mastery, :ultimate_mastery_level
 
@@ -82,7 +86,6 @@ class Party < ApplicationRecord
   # ActiveRecord Associations
   belongs_to :source_party,
              class_name: 'Party',
-             foreign_key: :source_party_id,
              optional: true
 
   has_many :remixes, -> { order(created_at: :desc) },
@@ -98,57 +101,54 @@ class Party < ApplicationRecord
   belongs_to :difficulty, optional: true
 
   belongs_to :accessory,
-             foreign_key: 'accessory_id',
              class_name: 'JobAccessory',
              optional: true
 
   belongs_to :skill0,
-             foreign_key: 'skill0_id',
              class_name: 'JobSkill',
              optional: true
 
   belongs_to :skill1,
-             foreign_key: 'skill1_id',
              class_name: 'JobSkill',
              optional: true
 
   belongs_to :skill2,
-             foreign_key: 'skill2_id',
              class_name: 'JobSkill',
              optional: true
 
   belongs_to :skill3,
-             foreign_key: 'skill3_id',
              class_name: 'JobSkill',
              optional: true
 
   belongs_to :guidebook1,
-             foreign_key: 'guidebook1_id',
              class_name: 'Guidebook',
              optional: true
 
   belongs_to :guidebook2,
-             foreign_key: 'guidebook2_id',
              class_name: 'Guidebook',
              optional: true
 
   belongs_to :guidebook3,
-             foreign_key: 'guidebook3_id',
              class_name: 'Guidebook',
              optional: true
 
+  # The filtered views of the grid; the all_* associations below own the rows
+  # and destroy them.
   has_many :characters, -> { where(is_substitute: false) },
            foreign_key: 'party_id',
+           dependent: nil,
            class_name: 'GridCharacter',
            inverse_of: :party
 
   has_many :weapons, -> { where(is_substitute: false) },
            foreign_key: 'party_id',
+           dependent: nil,
            class_name: 'GridWeapon',
            inverse_of: :party
 
   has_many :summons, -> { where(is_substitute: false) },
            foreign_key: 'party_id',
+           dependent: nil,
            class_name: 'GridSummon',
            inverse_of: :party
 
@@ -157,27 +157,28 @@ class Party < ApplicationRecord
   # would skip callbacks and leave orphan substitution rows pointing at deleted
   # grid ids.
   has_many :all_characters,
-           foreign_key: 'party_id',
            class_name: 'GridCharacter',
            dependent: :destroy,
            inverse_of: :party
 
   has_many :all_weapons,
-           foreign_key: 'party_id',
            class_name: 'GridWeapon',
            dependent: :destroy,
            inverse_of: :party
 
   has_many :all_summons,
-           foreign_key: 'party_id',
            class_name: 'GridSummon',
            dependent: :destroy,
            inverse_of: :party
 
   has_many :favorites, dependent: :destroy
+  has_many :party_stickers, dependent: :delete_all
+  has_many :notifications, as: :subject, dependent: :delete_all
+  has_many :featured_parties, dependent: :delete_all
   has_many :playlist_parties, dependent: :destroy
   has_many :playlists, through: :playlist_parties
   has_many :party_shares, dependent: :destroy
+  has_many :party_wonders, dependent: :delete_all, inverse_of: :party
   has_many :shared_crews, through: :party_shares, source: :shareable, source_type: 'Crew'
 
   # Public-facing nested attributes target the filtered associations (no substitutes),
@@ -191,20 +192,25 @@ class Party < ApplicationRecord
   accepts_nested_attributes_for :all_summons
   accepts_nested_attributes_for :all_weapons
 
-  attr_writer :_source_party_for_remap
-
   before_create :set_shortcode
   before_create :set_edit_key
 
+  # Records the account's Wonders as they are now (not on remixes, which copy
+  # the source party's through amoeba).
+  after_create :snapshot_wonders
+
   after_commit :update_element!, on: %i[create update]
   after_commit :update_extra!, on: %i[create update]
-  after_commit :enqueue_difficulty_recompute_if_scoring_changed!, on: %i[create update]
+  after_create_commit :notify_remix, if: -> { remix? && source_party_id? }
 
-  # Columns whose value actually affects the difficulty score. Edits to other
-  # columns (description, shortcode, boost_mod, element, …) do not need to
-  # re-trigger the scoring engine, so the after_commit guard skips them.
-  SCORING_COLUMNS = %w[weapons_count characters_count summons_count job_id accessory_id
-                       ultimate_mastery_level].freeze
+  # Included here, after the associations and the commit hooks above, so
+  # their callbacks keep their place in the chains: the remix after_create
+  # follows the associations' autosave hooks, the difficulty recompute is the
+  # last after_commit, and the loadout validations follow the associated-record
+  # validations.
+  include Party::RemixSubstitutions
+  include Party::DifficultyRecompute
+  include Party::LoadoutValidations
 
   # Amoeba configuration
   amoeba do
@@ -224,23 +230,25 @@ class Party < ApplicationRecord
     include_association :all_characters
     include_association :all_weapons
     include_association :all_summons
+    # Remixes keep the Evoking Solomonis setup (route, pledge, blessings, seal
+    # state and unseal priority on the grids) but never the guidebook;
+    # SolomonisExpedition's own amoeba config clears the fields that describe
+    # the original expedition.
+    include_association :solomonis_expedition
+    include_association :party_blessings
+    # A remix keeps the source team's Wonders, not the remixer's.
+    include_association :party_wonders
   end
 
-  after_create :create_remapped_substitutions
-
   # ActiveRecord Validations
-  validate :skills_are_unique
-  validate :guidebooks_are_unique
-
   validates :name,
-            profanity: { languages: [:en, :ja], tier: :moderate, message: 'contains inappropriate language' },
-            allow_nil: true,
+            profanity: { languages: %i[en ja], tier: :moderate, message: 'contains inappropriate language' },
             allow_blank: true
 
   validates :description,
-            profanity: { languages: [:en, :ja], tier: :moderate, message: 'contains inappropriate language' },
-            allow_nil: true,
+            profanity: { languages: %i[en ja], tier: :moderate, message: 'contains inappropriate language' },
             allow_blank: true
+  validates :description, rich_text_description: true, if: :description_changed?
 
   # For element, validate numericality and inclusion using the allowed values from GranblueEnums.
   validates :element,
@@ -281,26 +289,25 @@ class Party < ApplicationRecord
   #
   # @return [Boolean] true if the update succeeded.
   def mark_updated!
-    result = update_column(:last_updated, Time.current)
+    result = update_column(:last_updated, Time.current) # rubocop:disable Rails/SkipsModelValidations -- bumps last_updated only, not updated_at
     enqueue_difficulty_recompute!
     result
   end
 
-  ##
-  # Enqueues a background job to recompute the party's difficulty score.
-  # Callers that bypass callbacks (update_column, counter-cache writes) must
-  # invoke this directly; the after_commit hook on the model uses the guarded
-  # variant below to avoid recomputing on unrelated edits.
-  #
-  # @return [void]
-  def enqueue_difficulty_recompute!
-    PartyDifficulty::ScoreJob.perform_later(id) if id.present?
-  end
+  # The front-line character slots; the MC is the party's job.
+  MAIN_ALLY_POSITIONS = (0..2)
 
-  def enqueue_difficulty_recompute_if_scoring_changed!
-    return unless previously_new_record? || saved_changes.keys.intersect?(SCORING_COLUMNS)
+  # How many distinct weapon specialties the main allies have: the MC's job plus the front-line
+  # characters, each with one or two (Grand Order's aura scales with it).
+  # @return [Integer]
+  def main_weapon_group_count
+    proficiencies = [job&.proficiency1, job&.proficiency2]
+    characters.each do |grid_character|
+      next unless MAIN_ALLY_POSITIONS.cover?(grid_character.position)
 
-    enqueue_difficulty_recompute!
+      proficiencies.push(grid_character.character&.proficiency1, grid_character.character&.proficiency2)
+    end
+    proficiencies.compact.reject(&:zero?).uniq.size
   end
 
   ##
@@ -312,14 +319,14 @@ class Party < ApplicationRecord
   # work in SubstituteGridPreloading.
   #
   # @return [Boolean]
-  def has_substitutions?
-    return @has_substitutions if defined?(@has_substitutions)
+  def substitutions?
+    return @substitutions if defined?(@substitutions)
 
-    @has_substitutions = Substitution
-                         .where(grid_type: 'GridCharacter', grid_id: GridCharacter.where(party_id: id).select(:id))
-                         .or(Substitution.where(grid_type: 'GridWeapon', grid_id: GridWeapon.where(party_id: id).select(:id)))
-                         .or(Substitution.where(grid_type: 'GridSummon', grid_id: GridSummon.where(party_id: id).select(:id)))
-                         .exists?
+    @substitutions = Substitution
+                     .where(grid_type: 'GridCharacter', grid_id: GridCharacter.where(party_id: id).select(:id))
+                     .or(Substitution.where(grid_type: 'GridWeapon', grid_id: GridWeapon.where(party_id: id).select(:id)))
+                     .or(Substitution.where(grid_type: 'GridSummon', grid_id: GridSummon.where(party_id: id).select(:id)))
+                     .exists?
   end
 
   ##
@@ -328,70 +335,6 @@ class Party < ApplicationRecord
   # @return [Boolean] true if the party is a remix; false otherwise.
   def remix?
     !source_party.nil?
-  end
-
-  ##
-  # Returns the blueprint class used for rendering the party.
-  #
-  # @return [Class] the PartyBlueprint class.
-  def blueprint
-    PartyBlueprint
-  end
-
-  ##
-  # Determines if the party is public.
-  #
-  # @return [Boolean] true if the party is public; false otherwise.
-  def public?
-    visibility == 1
-  end
-
-  ##
-  # Determines if the party is unlisted.
-  #
-  # @return [Boolean] true if the party is unlisted; false otherwise.
-  def unlisted?
-    visibility == 2
-  end
-
-  ##
-  # Determines if the party is private.
-  #
-  # @return [Boolean] true if the party is private; false otherwise.
-  def private?
-    visibility == 3
-  end
-
-  ##
-  # Checks if the party is shared with a specific crew.
-  #
-  # @param crew [Crew] the crew to check.
-  # @return [Boolean] true if shared with the crew; false otherwise.
-  def shared_with_crew?(crew)
-    return false unless crew
-
-    party_shares.exists?(shareable_type: 'Crew', shareable_id: crew.id)
-  end
-
-  ##
-  # Checks if a user can view this party based on visibility and sharing rules.
-  # A user can view if:
-  # - The party is public
-  # - The party is unlisted (accessible via direct link)
-  # - They own the party
-  # - They are an admin
-  # - The party is shared with a crew they belong to
-  #
-  # @param user [User, nil] the user to check.
-  # @return [Boolean] true if the user can view the party; false otherwise.
-  def viewable_by?(user, admin_mode: false)
-    return true if public?
-    return true if unlisted?
-    return true if user && user_id == user.id
-    return true if user&.admin? && admin_mode
-    return true if user&.crew && shared_with_crew?(user.crew)
-
-    false
   end
 
   ##
@@ -408,24 +351,15 @@ class Party < ApplicationRecord
   end
 
   def mod_and_side
-    main_summon = summons.detect { |gs| gs.main? }&.summon
-    friend_summon = summons.detect { |gs| gs.friend? }&.summon
+    main_summon = summons.detect(&:main?)&.summon
+    friend_summon = summons.detect(&:friend?)&.summon
     return nil unless main_summon && friend_summon
 
-    main_type = SUMMON_SERIES_MOD[main_summon.summon_series&.slug]
-    friend_type = SUMMON_SERIES_MOD[friend_summon.summon_series&.slug]
-
-    if main_type && main_type == friend_type
-      { mod: main_type, side: 'double' }
-    elsif main_type
-      { mod: main_type, side: 'single' }
-    elsif friend_type
-      { mod: friend_type, side: 'single' }
-    else
-      { mod: 'unboosted', side: 'none' }
-    end
+    summon_boost(SUMMON_SERIES_MOD[main_summon.summon_series&.slug],
+                 SUMMON_SERIES_MOD[friend_summon.summon_series&.slug])
   end
 
+  # rubocop:disable Rails/SkipsModelValidations -- derived columns written from grid callbacks; a save would rerun the party callbacks
   def recompute_boost!
     result = mod_and_side
     new_mod = result&.dig(:mod)
@@ -437,6 +371,7 @@ class Party < ApplicationRecord
     new_side = result&.dig(:side)
     update_column(:boost_side, new_side) if boost_side != new_side
   end
+  # rubocop:enable Rails/SkipsModelValidations
 
   ##
   # Checks if the party has any orphaned grid items.
@@ -445,119 +380,45 @@ class Party < ApplicationRecord
   # indicating the user no longer has that item in their game inventory.
   #
   # @return [Boolean] true if the party has orphaned weapons, summons, or artifacts.
-  def has_orphaned_items?
+  def orphaned_items?
     if weapons.loaded? && summons.loaded? && characters.loaded?
-      weapons.any?(&:orphaned?) ||
-        summons.any?(&:orphaned?) ||
-        characters.any? { |c| c.grid_artifact&.orphaned? }
+      loaded_items_orphaned?
     else
       weapons.orphaned.exists? ||
         summons.orphaned.exists? ||
-        characters.joins(:grid_artifact).where(grid_artifacts: { orphaned: true }).exists?
+        characters.joins(:grid_artifact).exists?(grid_artifacts: { orphaned: true })
     end
   end
 
   private
 
-  #########################
-  # Uniqueness Validation Helpers
-  #########################
+  def notify_remix
+    Notifications::Publisher.party_remixed(self)
+  end
 
   ##
-  # Validates uniqueness for a given set of associations.
+  # The boost a main and friend summon series give together.
   #
-  # @param associations [Array<Object, nil>] an array of associated objects.
-  # @param attribute_names [Array<Symbol>] the corresponding attribute names for each association.
-  # @param error_key [Symbol] the key for a generic error.
-  # @return [void]
-  def validate_uniqueness_of_associations(associations, attribute_names, error_key)
-    filtered = associations.compact
-    return if filtered.uniq.length == filtered.length
-
-    associations.each_with_index do |assoc, index|
-      next if assoc.nil?
-
-      errors.add(attribute_names[index], 'must be unique') if associations[0...index].include?(assoc)
+  # @param main_type [String, nil] the main summon's mod ('omega', 'primal', 'odious').
+  # @param friend_type [String, nil] the friend summon's mod.
+  # @return [Hash] the mod and the side ('double', 'single' or 'none').
+  def summon_boost(main_type, friend_type)
+    if main_type && main_type == friend_type
+      { mod: main_type, side: 'double' }
+    elsif main_type
+      { mod: main_type, side: 'single' }
+    elsif friend_type
+      { mod: friend_type, side: 'single' }
+    else
+      { mod: 'unboosted', side: 'none' }
     end
-    errors.add(error_key, 'must be unique')
   end
 
-  ##
-  # Validates that the selected skills are unique.
-  #
-  # @return [void]
-  def skills_are_unique
-    validate_uniqueness_of_associations([skill0, skill1, skill2, skill3],
-                                        %i[skill0 skill1 skill2 skill3],
-                                        :job_skills)
-  end
-
-  ##
-  # Validates that the selected guidebooks are unique.
-  #
-  # @return [void]
-  def guidebooks_are_unique
-    validate_uniqueness_of_associations([guidebook1, guidebook2, guidebook3],
-                                        %i[guidebook1 guidebook2 guidebook3],
-                                        :guidebooks)
-  end
-
-  #########################
-  # Miscellaneous Helpers
-  #########################
-
-  ##
-  # Recreates substitution join records after an amoeba remix.
-  #
-  # Maps old grid item IDs to new ones by matching on item FK + position + is_substitute,
-  # then creates Substitution records pointing to the new grid items.
-  #
-  # @return [void]
-  def create_remapped_substitutions
-    return unless @_source_party_for_remap
-
-    remap_substitutions_for('GridCharacter', @_source_party_for_remap.all_characters, all_characters, :character_id)
-    remap_substitutions_for('GridWeapon', @_source_party_for_remap.all_weapons, all_weapons, :weapon_id)
-    remap_substitutions_for('GridSummon', @_source_party_for_remap.all_summons, all_summons, :summon_id)
-  end
-
-  def remap_substitutions_for(grid_type, old_items, new_items, item_fk)
-    new_index = new_items.index_by { |ni| [ni.send(item_fk), ni.position, ni.is_substitute] }
-    old_by_id = old_items.index_by(&:id)
-
-    old_items.each do |old_item|
-      old_item.substitutions.each do |sub|
-        new_grid = new_index[[old_item.send(item_fk), old_item.position, old_item.is_substitute]]
-        old_sub_grid = old_by_id[sub.substitute_grid_id]
-
-        unless old_sub_grid
-          Rails.logger.warn(
-            "[Party#remap_substitutions_for] skip: substitute grid #{sub.substitute_grid_id} " \
-            "missing from source party=#{@_source_party_for_remap&.id} type=#{grid_type}"
-          )
-          next
-        end
-
-        new_sub_grid = new_index[[old_sub_grid.send(item_fk), old_sub_grid.position, old_sub_grid.is_substitute]]
-
-        unless new_grid && new_sub_grid
-          Rails.logger.warn(
-            "[Party#remap_substitutions_for] skip: no new mapping for sub=#{sub.id} " \
-            "source=#{@_source_party_for_remap&.id} target=#{id} type=#{grid_type} " \
-            "missing=#{new_grid.nil? ? 'new_grid' : 'new_sub_grid'}"
-          )
-          next
-        end
-
-        Substitution.create!(
-          grid_type: grid_type,
-          grid_id: new_grid.id,
-          substitute_grid_type: grid_type,
-          substitute_grid_id: new_sub_grid.id,
-          position: sub.position
-        )
-      end
-    end
+  # #orphaned_items? for a party whose grid is already loaded.
+  def loaded_items_orphaned?
+    weapons.any?(&:orphaned?) ||
+      summons.any?(&:orphaned?) ||
+      characters.any? { |c| c.grid_artifact&.orphaned? }
   end
 
   ##
@@ -566,7 +427,11 @@ class Party < ApplicationRecord
   # Finds the main weapon (position -1) and updates the party's element if it differs.
   #
   # @return [void]
+  # rubocop:disable Rails/SkipsModelValidations -- runs in after_commit; a save would commit again and rerun these callbacks
   def update_element!
+    # Evoking Solomonis parties take their element from the route Evoker.
+    return if solomonis?
+
     main_weapon = weapons.detect { |gw| gw.position.to_i == -1 }
     new_element = main_weapon&.weapon&.element
     update_column(:element, new_element) if new_element.present? && element != new_element
@@ -582,6 +447,11 @@ class Party < ApplicationRecord
     new_extra = weapons.any? { |gw| GridWeapon::EXTRA_POSITIONS.include?(gw.position.to_i) }
     update_column(:extra, new_extra) if extra != new_extra
   end
+  # rubocop:enable Rails/SkipsModelValidations
+
+  def snapshot_wonders
+    PartyWonderSnapshot.new(self).call
+  end
 
   ##
   # Sets a unique shortcode for the party before creation.
@@ -596,13 +466,14 @@ class Party < ApplicationRecord
   ##
   # Sets an edit key for the party before creation if no associated user is present.
   #
-  # The edit key is generated using a SHA1 hash based on the current time and a random value.
+  # The edit key is 128 bits from SecureRandom. Keys issued before this
+  # (40-character SHA1 hex) stay valid.
   #
   # @return [void]
   def set_edit_key
     return if user
 
-    self.edit_key ||= Digest::SHA1.hexdigest([Time.now, rand].join)
+    self.edit_key ||= SecureRandom.hex(16)
   end
 
   ##

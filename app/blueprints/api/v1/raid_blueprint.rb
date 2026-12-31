@@ -13,7 +13,15 @@ module Api
           }
         end
 
-        fields :slug, :level, :element, :player_count, :enemy_id, :summon_id, :quest_id
+        fields :slug, :level, :element, :player_count, :enemy_id, :summon_id, :quest_id, :released_at
+
+        # For places that already show the group (Home's tabs, the raid picker);
+        # null when the raid has none, so its name is used
+        field :short_name do |raid|
+          next nil if raid.short_name_en.blank? && raid.short_name_jp.blank?
+
+          { en: raid.short_name_en, ja: raid.short_name_jp }
+        end
 
         field :extra do |raid|
           raid.effective_extra
@@ -25,12 +33,22 @@ module Api
       # Minimal view for party list cards
       view :list do
         identifier :id
+        # Home's raid thumbnails and "see all" filters key off the slug
+        field :slug
 
         field :name do |raid|
           {
             en: raid.name_en,
             ja: raid.name_jp
           }
+        end
+
+        # For places that already show the group (Home's tabs, the raid picker);
+        # null when the raid has none, so its name is used
+        field :short_name do |raid|
+          next nil if raid.short_name_en.blank? && raid.short_name_jp.blank?
+
+          { en: raid.short_name_en, ja: raid.short_name_jp }
         end
 
         field :extra do |raid|

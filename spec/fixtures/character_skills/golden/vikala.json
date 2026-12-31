@@ -3,6 +3,7 @@
     {
       "kind": "ability",
       "position": 1,
+      "game_action_id": "219761",
       "versions": [
         {
           "name_en": "Ring the Dormouse",
@@ -12,6 +13,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
+          "game_icon": "1065_1",
+          "game_action_id": "219761",
           "cooldown": 11,
           "initial_cooldown": null,
           "duration": [
@@ -34,8 +37,14 @@
           "effects": [
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
               "status": "Dorrie",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -50,8 +59,14 @@
             },
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "all_foes",
-              "status": "Caught 2",
+              "status": "Caught",
+              "status_variant": [
+                2,
+                "turns"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -74,6 +89,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "damage",
+          "game_icon": "1065_1",
+          "game_action_id": "219761",
           "cooldown": 10,
           "initial_cooldown": null,
           "duration": [
@@ -100,6 +117,7 @@
     {
       "kind": "ability",
       "position": 2,
+      "game_action_id": "234811",
       "versions": [
         {
           "name_en": "Dazzling Dreams",
@@ -109,6 +127,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "field",
+          "game_icon": "1066_5",
+          "game_action_id": "234811",
           "cooldown": 8,
           "initial_cooldown": null,
           "duration": [
@@ -130,8 +150,14 @@
           "effects": [
             {
               "type": "field_effect",
+              "category": "field",
               "target": "field",
               "status": "Utopia",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -154,6 +180,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "field",
+          "game_icon": "1066_5",
+          "game_action_id": "234811",
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -174,24 +202,14 @@
           "effects": [
             {
               "type": "field_effect",
+              "category": "field",
               "target": "field",
               "status": "Utopia",
-              "amount": null,
-              "amount_max": null,
-              "duration": [
-                5,
-                "turns"
+              "status_variant": [
+                null,
+                null
               ],
-              "accuracy": null,
-              "stacking_frame": null,
-              "damage_pct": null,
-              "hit_count": null,
-              "damage_cap": null
-            },
-            {
-              "type": "inflict_status",
-              "target": "one_foe",
-              "status": "Utopia+",
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -206,8 +224,36 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
+              "target": "caster",
+              "status": "Utopia+",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                5,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Bonus Dark DMG (1 time)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "20%",
               "amount_max": null,
               "duration": [
@@ -222,8 +268,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "DMG Mitigation",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "2020",
               "amount_max": null,
               "duration": [
@@ -238,8 +290,14 @@
             },
             {
               "type": "heal",
+              "category": null,
               "target": "all_allies",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -262,6 +320,8 @@
           "variant_role": "transform_alt",
           "ordinal": 3,
           "type_color": "field",
+          "game_icon": "1066_5",
+          "game_action_id": "234811",
           "cooldown": 8,
           "initial_cooldown": null,
           "duration": [
@@ -283,8 +343,14 @@
           "effects": [
             {
               "type": "field_effect",
+              "category": "field",
               "target": "field",
               "status": "Utopia",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -304,6 +370,7 @@
     {
       "kind": "ability",
       "position": 3,
+      "game_action_id": "219791",
       "versions": [
         {
           "name_en": "Fantasy Festival",
@@ -313,6 +380,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
+          "game_icon": "1067_3",
+          "game_action_id": "219791",
           "cooldown": 10,
           "initial_cooldown": null,
           "duration": [
@@ -333,8 +402,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
-              "status": "Fantasy Festival 2",
+              "status": "Fantasy Festival",
+              "status_variant": [
+                2,
+                "level"
+              ],
+              "game_status_id": "67612",
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -354,6 +429,7 @@
     {
       "kind": "ability",
       "position": 4,
+      "game_action_id": "234831",
       "versions": [
         {
           "name_en": "Rat Shine and Rainbows",
@@ -363,6 +439,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
+          "game_icon": "1947_3",
+          "game_action_id": "234831",
           "cooldown": 12,
           "initial_cooldown": null,
           "duration": [
@@ -383,8 +461,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
-              "status": "Dodge All 1",
+              "status": "Dodge All",
+              "status_variant": [
+                1,
+                "uses"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -399,8 +483,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Double Strike",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -415,8 +505,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Hype",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -436,6 +532,7 @@
     {
       "kind": "ougi",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Gilded Heaven Strike",
@@ -445,6 +542,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -462,9 +561,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
-              "status": "Other Self 1",
+              "status": "Other Self",
+              "status_variant": [
+                1,
+                "uses"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -479,8 +584,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -503,6 +614,8 @@
           "variant_role": "uncap_upgrade",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -520,9 +633,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
-              "status": "Other Self 1",
+              "status": "Other Self",
+              "status_variant": [
+                1,
+                "uses"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -537,8 +656,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -558,6 +683,7 @@
     {
       "kind": "support",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Queen of Rats",
@@ -567,6 +693,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "313151",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -589,8 +717,14 @@
           "effects": [
             {
               "type": "field_effect",
+              "category": "field",
               "target": "field",
               "status": "Utopia",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -605,8 +739,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Hype",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -629,6 +769,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "313151",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -651,8 +793,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Dispel Cancel",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -672,6 +820,7 @@
     {
       "kind": "support",
       "position": 2,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Rodent Rhythm",
@@ -681,6 +830,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "313141",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -703,8 +854,14 @@
           "effects": [
             {
               "type": "dispel",
+              "category": null,
               "target": "all_foes",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -727,6 +884,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "313141",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -749,8 +908,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Hype",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -765,8 +930,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "Hype",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [

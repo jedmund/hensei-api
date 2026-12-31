@@ -19,16 +19,16 @@ module Granblue
       # @param image_id [String] The image ID to download from game server
       # @param slug [String] The slug to use for storage filename
       # @param options [Hash] Additional options passed to BaseDownloader
-      def initialize(image_id, slug:, **options)
+      def initialize(image_id, slug:, **)
         @slug = slug
-        super(image_id, **options)
+        super(image_id, **)
       end
 
       # Downloads the icon image for a job skill
       #
       # @param selected_size [String] The size to download (ignored, only icon exists)
       # @return [Hash] Result with :success key
-      def download(selected_size = nil)
+      def download(_selected_size = nil)
         log_info("-> #{@id} (storing as #{@slug})") if @verbose
         return { success: false } if @test_mode
 
@@ -73,15 +73,15 @@ module Granblue
       # @param size [String] Image size variant (ignored)
       # @param filename [String] Image filename
       # @return [String] Complete S3 key
-      def build_s3_key(size, filename)
+      def build_s3_key(_size, filename)
         "icons/job-skills/#{filename}"
       end
 
       # Override download path to not append size
       # @param size [String] Image size variant (ignored)
       # @return [String] Local directory path
-      def download_path(size)
-        "#{Rails.root}/download/#{object_type}"
+      def download_path(_size)
+        Rails.root.join("download/#{object_type}").to_s
       end
 
       # Gets base URL for job skill assets
@@ -94,14 +94,14 @@ module Granblue
       #
       # @param size [String] Image size variant
       # @return [nil] Job skills don't use subdirectories
-      def directory_for_size(size)
+      def directory_for_size(_size)
         nil
       end
 
       # Build complete URL for the job skill icon
       # @param size [String] Image size variant (ignored)
       # @return [String] Complete download URL
-      def build_url(size)
+      def build_url(_size)
         "#{base_url}/#{@id}.png"
       end
     end

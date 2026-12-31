@@ -3,6 +3,9 @@
 module Api
   module V1
     class SummonSeriesController < Api::V1::ApiController
+      # What create and update accept; the admin schema publishes it
+      PERMITTED = %i[name_en name_jp slug order].freeze
+
       before_action :set_summon_series, only: %i[show update destroy]
       before_action :ensure_editor_role, only: %i[create update destroy]
 
@@ -41,9 +44,9 @@ module Api
       def destroy
         if @summon_series.summons.exists?
           render json: ErrorBlueprint.render(nil, error: {
-            message: 'Cannot delete series with associated summons',
-            code: 'has_dependencies'
-          }), status: :unprocessable_entity
+                                               message: 'Cannot delete series with associated summons',
+                                               code: 'has_dependencies'
+                                             }), status: :unprocessable_content
         else
           @summon_series.destroy!
           head :no_content
@@ -54,11 +57,11 @@ module Api
 
       def set_summon_series
         # Support lookup by slug or UUID
-        @summon_series = SummonSeries.find_by(slug: params[:id]) || SummonSeries.find(params[:id])
+        @summon_series = SummonSeries.find_by(slug: params[:id]) || SummonSeries.find(params.expect(:id))
       end
 
       def summon_series_params
-        params.require(:summon_series).permit(:name_en, :name_jp, :slug, :order)
+        params.expect(summon_series: [*PERMITTED])
       end
     end
   end

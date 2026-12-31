@@ -33,6 +33,57 @@ module Granblue
         handle_fetch_success(response, save)
       end
 
+      # Iterates over all characters in the database and fetches their data
+      # If the save flag is set, data is saved to the database
+      # If the overwrite flag is set, data is fetched even if it already exists
+      # If the debug flag is set, additional information is printed to the console
+      def self.fetch_all(save: false, overwrite: false, debug: false)
+        errors = []
+
+        count = Character.count
+        Character.all.each_with_index do |c, i|
+          percentage = ((i + 1) / count.to_f * 100).round(2)
+          Rails.logger.info "#{percentage}%: Fetching #{c.name_en}... (#{i + 1}/#{count})" if debug
+          next unless c.release_date.nil? || overwrite
+
+          begin
+            CharacterParser.new(granblue_id: c.granblue_id,
+                                debug: debug).fetch(save: save)
+          rescue WikiError => e
+            errors.push(e.page)
+          end
+          sleep(Granblue::WikiThrottle::MIN_DELAY) # gbf.wiki: one request per 2s
+        end
+
+        Rails.logger.warn "The following pages were unable to be fetched: #{errors.inspect}"
+      end
+
+      def self.fetch_list(list: [], save: false, overwrite: false, debug: false, start: nil)
+        errors = []
+
+        start_index = start.nil? ? 0 : list.index { |id| id == start }
+        count = list.drop(start_index).count
+
+        # ap "Start index: #{start_index}"
+
+        list.drop(start_index).each_with_index do |id, i|
+          chara = Character.find_by(granblue_id: id)
+          percentage = ((i + 1) / count.to_f * 100).round(2)
+          Rails.logger.info "#{percentage}%: Fetching #{chara.wiki_en}... (#{i + 1}/#{count})" if debug
+          next unless chara.release_date.nil? || overwrite
+
+          begin
+            WeaponParser.new(granblue_id: chara.granblue_id,
+                             debug: debug).fetch(save: save)
+          rescue WikiError => e
+            errors.push(e.page)
+          end
+          sleep(Granblue::WikiThrottle::MIN_DELAY) # gbf.wiki: one request per 2s
+        end
+
+        Rails.logger.warn "The following pages were unable to be fetched: #{errors.inspect}"
+      end
+
       private
 
       # Determines whether or not the response is a redirect
@@ -43,10 +94,10 @@ module Granblue
 
         @character.wiki_en = redirect
         if @character.save!
-          ap "Saved new wiki_en value for #{@character.granblue_id}: #{redirect}" if @debug
+          Rails.logger.info "Saved new wiki_en value for #{@character.granblue_id}: #{redirect}" if @debug
           redirect
         else
-          ap "Unable to save new wiki_en value for #{@character.granblue_id}: #{redirect}" if @debug
+          Rails.logger.info "Unable to save new wiki_en value for #{@character.granblue_id}: #{redirect}" if @debug
           nil
         end
       end
@@ -54,10 +105,13 @@ module Granblue
       # Handle the response from the wiki if the response is successful
       # If the save flag is set, it will persist the data to the database
       def handle_fetch_success(response, save)
+        # use_local re-parses the stored text; only a real fetch gets a new date.
+        fetched = !(@use_local && @character.wiki_raw.present?)
         @character.wiki_raw = response
+        @character.wiki_raw_fetched_at = Time.current if fetched
         @character.save!
 
-        ap "#{@character.granblue_id}: Successfully fetched info for #{@character.wiki_en}" if @debug
+        Rails.logger.info "#{@character.granblue_id}: Successfully fetched info for #{@character.wiki_en}" if @debug
         extracted = parse_string(response)
         info = parse(extracted)
         persist(info) if save
@@ -97,59 +151,8 @@ module Granblue
       def fetch_wiki_info
         @wiki.fetch(@character.wiki_en)
       rescue WikiError => e
-        ap "There was an error fetching #{e.page}: #{e.message}" if @debug
+        Rails.logger.info "There was an error fetching #{e.page}: #{e.message}" if @debug
         nil
-      end
-
-      # Iterates over all characters in the database and fetches their data
-      # If the save flag is set, data is saved to the database
-      # If the overwrite flag is set, data is fetched even if it already exists
-      # If the debug flag is set, additional information is printed to the console
-      def self.fetch_all(save: false, overwrite: false, debug: false)
-        errors = []
-
-        count = Character.count
-        Character.all.each_with_index do |c, i|
-          percentage = ((i + 1) / count.to_f * 100).round(2)
-          ap "#{percentage}%: Fetching #{c.name_en}... (#{i + 1}/#{count})" if debug
-          next unless c.release_date.nil? || overwrite
-
-          begin
-            CharacterParser.new(granblue_id: c.granblue_id,
-                                debug: debug).fetch(save: save)
-          rescue WikiError => e
-            errors.push(e.page)
-          end
-        end
-
-        ap 'The following pages were unable to be fetched:'
-        ap errors
-      end
-
-      def self.fetch_list(list: [], save: false, overwrite: false, debug: false, start: nil)
-        errors = []
-
-        start_index = start.nil? ? 0 : list.index { |id| id == start }
-        count = list.drop(start_index).count
-
-        # ap "Start index: #{start_index}"
-
-        list.drop(start_index).each_with_index do |id, i|
-          chara = Character.find_by(granblue_id: id)
-          percentage = ((i + 1) / count.to_f * 100).round(2)
-          ap "#{percentage}%: Fetching #{chara.wiki_en}... (#{i + 1}/#{count})" if debug
-          next unless chara.release_date.nil? || overwrite
-
-          begin
-            WeaponParser.new(granblue_id: chara.granblue_id,
-                             debug: debug).fetch(save: save)
-          rescue WikiError => e
-            errors.push(e.page)
-          end
-        end
-
-        ap 'The following pages were unable to be fetched:'
-        ap errors
       end
 
       # Parses the hash into a format that can be saved to the database
@@ -160,8 +163,11 @@ module Granblue
         info[:id] = hash['id']
         info[:charid] = hash['charid'].scan(/\b\d{4}\b/)
 
-        info[:flb] = Granblue::Parsers::Wiki.boolean.fetch(hash['5star'], false)
-        info[:transcendence] = hash['max_evo'].to_i == 6
+        uncap = WikiDataParser.parse_character_uncap(hash)
+        info[:flb] = uncap.fetch(:flb) { Granblue::Parsers::Wiki.boolean.fetch(hash['5star'], false) }
+        info[:special] = uncap.fetch(:special, @character.special?)
+        info[:ulb] = uncap.fetch(:ulb, false)
+        info[:transcendence] = uncap.fetch(:transcendence, false)
 
         info[:rarity] = Granblue::Parsers::Wiki.rarities.fetch(hash['rarity'], 0)
         info[:element] = Granblue::Parsers::Wiki.elements.fetch(hash['element'], 0)
@@ -184,8 +190,9 @@ module Granblue
 
         info[:dates] = {
           release_date: parse_date(hash['release_date']),
-          flb_date: parse_date(hash['5star_date']),
-          transcendence_date: parse_date(hash['6star_date'])
+          flb_date: uncap[:flb_date],
+          ulb_date: uncap[:ulb_date],
+          transcendence_date: uncap[:transcendence_date]
         }
 
         info[:links] = {
@@ -204,6 +211,7 @@ module Granblue
       def persist(hash)
         @character.release_date = hash[:dates][:release_date]
         @character.flb_date = hash[:dates][:flb_date] if hash[:dates].key?(:flb_date)
+        @character.ulb_date = hash[:dates][:ulb_date] if hash[:dates].key?(:ulb_date)
         @character.transcendence_date = hash[:dates][:transcendence_date] if hash[:dates].key?(:transcendence_date)
 
         @character.wiki_ja = hash[:links][:wiki][:ja] if hash[:links].key?(:wiki) && hash[:links][:wiki].key?(:ja)
@@ -214,12 +222,12 @@ module Granblue
         @character.season = hash[:season] if hash[:season].present?
 
         if @character.save
-          ap "#{@character.granblue_id}: Successfully saved info for #{@character.name_en}" if @debug
-          puts
+          Rails.logger.info "#{@character.granblue_id}: Successfully saved info for #{@character.name_en}" if @debug
           true
+        else
+          Rails.logger.warn "#{@character.granblue_id}: Could not save info for #{@character.name_en}: #{@character.errors.full_messages.join(', ')}"
+          false
         end
-
-        false
       end
 
       # Converts proficiencies from a string to a hash
@@ -248,28 +256,28 @@ module Granblue
 
         # Additional series indicators from |obtain= field
         obtain = hash['obtain'].to_s.downcase
-        series << 1 if obtain.include?('grand') && !series.include?(1)  # Grand
-        series << 2 if obtain.include?('zodiac') && !series.include?(2) # Zodiac
+        series << 1 if obtain.include?('grand') && series.exclude?(1)  # Grand
+        series << 2 if obtain.include?('zodiac') && series.exclude?(2) # Zodiac
 
         # Seasonal series based on page name or obtain field
         page_name = @character.wiki_en.to_s.downcase
-        if page_name.include?('summer') || page_name.include?('(swimsuit)')
-          series << 9 unless series.include?(9) # Summer
+        if (page_name.include?('summer') || page_name.include?('(swimsuit)')) && series.exclude?(9)
+          series << 9 # Summer
         end
-        if page_name.include?('yukata')
-          series << 10 unless series.include?(10) # Yukata
+        if page_name.include?('yukata') && series.exclude?(10)
+          series << 10 # Yukata
         end
-        if page_name.include?('valentine')
-          series << 11 unless series.include?(11) # Valentine
+        if page_name.include?('valentine') && series.exclude?(11)
+          series << 11 # Valentine
         end
-        if page_name.include?('halloween')
-          series << 12 unless series.include?(12) # Halloween
+        if page_name.include?('halloween') && series.exclude?(12)
+          series << 12 # Halloween
         end
-        if page_name.include?('(formal)') || page_name.include?('formal ')
-          series << 13 unless series.include?(13) # Formal
+        if (page_name.include?('(formal)') || page_name.include?('formal ')) && series.exclude?(13)
+          series << 13 # Formal
         end
-        if page_name.include?('holiday') || page_name.include?('(holiday)')
-          series << 14 unless series.include?(14) # Holiday
+        if (page_name.include?('holiday') || page_name.include?('(holiday)')) && series.exclude?(14)
+          series << 14 # Holiday
         end
 
         series.uniq.sort
@@ -299,23 +307,9 @@ module Granblue
         nil
       end
 
-      # Determines if character can be pulled from gacha based on obtain field and series
-      def gacha_available_from_hash(hash)
-        wiki_series = hash['series'].to_s.downcase.strip
-        obtain = hash['obtain'].to_s.downcase
-
-        # Non-gacha series
-        non_gacha_series = %w[eternal evoker archangel event promo collab]
-        return false if non_gacha_series.include?(wiki_series)
-
-        # Check obtain field for gacha indicators
-        gacha_indicators = %w[premium flash legend classic grand zodiac valentine summer halloween holiday formal]
-        gacha_indicators.any? { |indicator| obtain.include?(indicator) }
-      end
-
       # Parses a date string into a Date object
       def parse_date(date_str)
-        Date.parse(date_str) unless date_str.blank?
+        Date.parse(date_str) if date_str.present?
       end
 
       # Unused methods for now

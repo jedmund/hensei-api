@@ -2,25 +2,25 @@ require 'rails_helper'
 
 RSpec.describe CollectionWeapon, type: :model do
   describe 'associations' do
-    it { should belong_to(:user) }
-    it { should belong_to(:weapon) }
-    it { should belong_to(:awakening).optional }
-    it { should belong_to(:weapon_key1).class_name('WeaponKey').optional }
-    it { should belong_to(:weapon_key2).class_name('WeaponKey').optional }
-    it { should belong_to(:weapon_key3).class_name('WeaponKey').optional }
-    it { should belong_to(:weapon_key4).class_name('WeaponKey').optional }
+    it { is_expected.to belong_to(:user) }
+    it { is_expected.to belong_to(:weapon) }
+    it { is_expected.to belong_to(:awakening).optional }
+    it { is_expected.to belong_to(:weapon_key1).class_name('WeaponKey').optional }
+    it { is_expected.to belong_to(:weapon_key2).class_name('WeaponKey').optional }
+    it { is_expected.to belong_to(:weapon_key3).class_name('WeaponKey').optional }
+    it { is_expected.to belong_to(:weapon_key4).class_name('WeaponKey').optional }
   end
 
   describe 'validations' do
+    subject { build(:collection_weapon, user: user, weapon: weapon) }
+
     let(:user) { create(:user) }
     let(:weapon) { create(:weapon) }
 
-    subject { build(:collection_weapon, user: user, weapon: weapon) }
-
     describe 'basic validations' do
-      it { should validate_inclusion_of(:uncap_level).in_range(0..6) }
-      it { should validate_inclusion_of(:transcendence_step).in_range(0..10) }
-      it { should validate_inclusion_of(:awakening_level).in_range(1..20) }
+      it { is_expected.to validate_inclusion_of(:uncap_level).in_range(0..6) }
+      it { is_expected.to validate_inclusion_of(:transcendence_step).in_range(0..10) }
+      it { is_expected.to validate_inclusion_of(:awakening_level).in_range(1..20) }
     end
 
     describe 'transcendence validations' do
@@ -66,6 +66,14 @@ RSpec.describe CollectionWeapon, type: :model do
         end
       end
 
+      context 'when awakening_level is nil' do
+        it 'defaults it to 1' do
+          collection_weapon = build(:collection_weapon, awakening: nil, awakening_level: nil)
+          expect(collection_weapon).to be_valid
+          expect(collection_weapon.awakening_level).to eq(1)
+        end
+      end
+
       context 'when awakening_level > 1 without awakening' do
         it 'is invalid' do
           collection_weapon = build(:collection_weapon, awakening: nil, awakening_level: 5)
@@ -76,6 +84,7 @@ RSpec.describe CollectionWeapon, type: :model do
     end
 
     describe 'AX skill validations' do
+      let(:ax_weapon) { create(:weapon, :with_ax) }
       let(:ax_modifier) do
         WeaponStatModifier.find_by(slug: 'ax_atk') ||
           create(:weapon_stat_modifier, :ax_atk)
@@ -83,7 +92,7 @@ RSpec.describe CollectionWeapon, type: :model do
 
       context 'when AX skill has only modifier' do
         it 'is invalid' do
-          collection_weapon = build(:collection_weapon, ax_modifier1: ax_modifier, ax_strength1: nil)
+          collection_weapon = build(:collection_weapon, weapon: ax_weapon, ax_modifier1: ax_modifier, ax_strength1: nil)
           expect(collection_weapon).not_to be_valid
           expect(collection_weapon.errors[:base]).to include('AX skill 1 must have both modifier and strength')
         end
@@ -91,7 +100,7 @@ RSpec.describe CollectionWeapon, type: :model do
 
       context 'when AX skill has only strength' do
         it 'is invalid' do
-          collection_weapon = build(:collection_weapon, ax_modifier2: nil, ax_strength2: 10.5)
+          collection_weapon = build(:collection_weapon, weapon: ax_weapon, ax_modifier2: nil, ax_strength2: 10.5)
           expect(collection_weapon).not_to be_valid
           expect(collection_weapon.errors[:base]).to include('AX skill 2 must have both modifier and strength')
         end
@@ -99,7 +108,7 @@ RSpec.describe CollectionWeapon, type: :model do
 
       context 'when AX skill has both modifier and strength' do
         it 'is valid' do
-          collection_weapon = build(:collection_weapon, ax_modifier1: ax_modifier, ax_strength1: 3.5)
+          collection_weapon = build(:collection_weapon, weapon: ax_weapon, ax_modifier1: ax_modifier, ax_strength1: 3.5)
           expect(collection_weapon).to be_valid
         end
       end
@@ -122,7 +131,7 @@ RSpec.describe CollectionWeapon, type: :model do
       context 'when weapon_key4 is set on Opus weapon' do
         it 'is valid' do
           key = create(:weapon_key, :opus_key)
-          collection_weapon = build(:collection_weapon, weapon: opus_weapon, weapon_key4: key)
+          collection_weapon = build(:collection_weapon, weapon: opus_weapon, uncap_level: 5, weapon_key4: key)
           expect(collection_weapon).to be_valid
         end
       end
@@ -131,7 +140,7 @@ RSpec.describe CollectionWeapon, type: :model do
     describe 'element change validations' do
       context 'when element is set on non-element-changeable weapon' do
         it 'is invalid' do
-          collection_weapon = build(:collection_weapon, element: 1)
+          collection_weapon = build(:collection_weapon, element: 4)
           expect(collection_weapon).not_to be_valid
           expect(collection_weapon.errors[:element]).to include('can only be set on element-changeable weapons')
         end
@@ -141,7 +150,7 @@ RSpec.describe CollectionWeapon, type: :model do
         let(:revenant_weapon) { create(:weapon, :revenant) }
 
         it 'is valid' do
-          collection_weapon = build(:collection_weapon, weapon: revenant_weapon, element: 2)
+          collection_weapon = build(:collection_weapon, weapon: revenant_weapon, element: 1)
           expect(collection_weapon).to be_valid
         end
       end
@@ -158,7 +167,7 @@ RSpec.describe CollectionWeapon, type: :model do
       create(:weapon_key_series, weapon_key: emblem_key, weapon_series: ccw_series)
     end
 
-    context 'replica CCW with emblem key' do
+    context 'with a replica CCW and emblem key' do
       let(:weapon) { create(:weapon, weapon_series: ccw_series, weapon_series_variant: replica_variant) }
 
       it 'is valid' do
@@ -167,7 +176,7 @@ RSpec.describe CollectionWeapon, type: :model do
       end
     end
 
-    context 'forge CCW with emblem key' do
+    context 'with a forge CCW and emblem key' do
       let(:weapon) { create(:weapon, weapon_series: ccw_series, weapon_series_variant: forge_variant) }
 
       it 'is invalid because the forge variant disables weapon keys' do
@@ -177,22 +186,22 @@ RSpec.describe CollectionWeapon, type: :model do
       end
     end
 
-    context 'variant overrides element_changeable to false' do
+    context 'when the variant overrides element_changeable to false' do
       let(:variant) { create(:weapon_series_variant, weapon_series: ccw_series, element_changeable: false) }
       let(:weapon) { create(:weapon, weapon_series: ccw_series, weapon_series_variant: variant) }
 
       it 'rejects element change despite series allowing it' do
-        cw = build(:collection_weapon, weapon: weapon, element: 2)
+        cw = build(:collection_weapon, weapon: weapon, element: 1)
         expect(cw).not_to be_valid
         expect(cw.errors[:element]).to be_present
       end
     end
 
-    context 'weapon without variant inherits series capabilities' do
+    context 'when the weapon has no variant' do
       let(:weapon) { create(:weapon, weapon_series: ccw_series) }
 
       it 'allows element change from series' do
-        cw = build(:collection_weapon, weapon: weapon, element: 2)
+        cw = build(:collection_weapon, weapon: weapon, element: 1)
         expect(cw).to be_valid
       end
 
@@ -205,9 +214,9 @@ RSpec.describe CollectionWeapon, type: :model do
 
   describe 'scopes' do
     let!(:fire_weapon) { create(:weapon, element: 0) }
-    let!(:water_weapon) { create(:weapon, element: 1) }
-    let!(:ssr_weapon) { create(:weapon, rarity: 4) }
-    let!(:sr_weapon) { create(:weapon, rarity: 3) }
+    let!(:water_weapon) { create(:weapon, element: 4) }
+    let!(:ssr_weapon) { create(:weapon, rarity: 3) }
+    let!(:sr_weapon) { create(:weapon, rarity: 2) }
 
     let!(:fire_collection) { create(:collection_weapon, weapon: fire_weapon) }
     let!(:water_collection) { create(:collection_weapon, weapon: water_weapon) }
@@ -219,52 +228,52 @@ RSpec.describe CollectionWeapon, type: :model do
 
     describe '.by_element' do
       it 'returns weapons matching weapon.element' do
-        expect(CollectionWeapon.by_element(0)).to include(fire_collection)
-        expect(CollectionWeapon.by_element(0)).not_to include(water_collection)
+        expect(described_class.by_element(0)).to include(fire_collection)
+        expect(described_class.by_element(0)).not_to include(water_collection)
       end
 
       it 'returns element-changeable weapons by collection_weapon.element override' do
-        # Null-element weapon (element 0) on an element-changeable series, with element override set to Water (1)
+        # Null-element weapon (element 0) on an element-changeable series, with element override set to Wind (4)
         ec_series = create(:weapon_series, :element_changeable)
         null_element_weapon = create(:weapon, element: 0, weapon_series: ec_series)
-        cw_with_override = create(:collection_weapon, weapon: null_element_weapon, element: 1)
+        cw_with_override = create(:collection_weapon, weapon: null_element_weapon, element: 4)
 
-        expect(CollectionWeapon.by_element(1)).to include(cw_with_override)
+        expect(described_class.by_element(4)).to include(cw_with_override)
         # Should NOT appear under element 0 since override takes precedence
-        expect(CollectionWeapon.by_element(0)).not_to include(cw_with_override)
+        expect(described_class.by_element(0)).not_to include(cw_with_override)
       end
 
       it 'falls back to weapon.element when collection_weapon.element is nil' do
         null_override = create(:collection_weapon, weapon: fire_weapon, element: nil)
-        expect(CollectionWeapon.by_element(0)).to include(null_override)
+        expect(described_class.by_element(0)).to include(null_override)
       end
     end
 
     describe '.by_rarity' do
       it 'returns weapons of specified rarity' do
-        expect(CollectionWeapon.by_rarity(4)).to include(ssr_collection)
-        expect(CollectionWeapon.by_rarity(4)).not_to include(sr_collection)
+        expect(described_class.by_rarity(3)).to include(ssr_collection)
+        expect(described_class.by_rarity(3)).not_to include(sr_collection)
       end
     end
 
     describe '.transcended' do
       it 'returns only transcended weapons' do
-        expect(CollectionWeapon.transcended).to include(transcended)
-        expect(CollectionWeapon.transcended).not_to include(fire_collection)
+        expect(described_class.transcended).to include(transcended)
+        expect(described_class.transcended).not_to include(fire_collection)
       end
     end
 
     describe '.with_awakening' do
       it 'returns only weapons with awakening' do
-        expect(CollectionWeapon.with_awakening).to include(with_awakening)
-        expect(CollectionWeapon.with_awakening).not_to include(fire_collection)
+        expect(described_class.with_awakening).to include(with_awakening)
+        expect(described_class.with_awakening).not_to include(fire_collection)
       end
     end
 
     describe '.with_keys' do
       it 'returns only weapons with keys' do
-        expect(CollectionWeapon.with_keys).to include(with_keys)
-        expect(CollectionWeapon.with_keys).not_to include(fire_collection)
+        expect(described_class.with_keys).to include(with_keys)
+        expect(described_class.with_keys).not_to include(fire_collection)
       end
     end
   end
@@ -295,8 +304,8 @@ RSpec.describe CollectionWeapon, type: :model do
           expect(ax_weapon.ax_modifier1.slug).to eq('ax_atk')
           expect(ax_weapon.ax_strength1).to eq(3.5)
           expect(ax_weapon.ax_modifier2).to be_a(WeaponStatModifier)
-          expect(ax_weapon.ax_modifier2.slug).to eq('ax_hp')
-          expect(ax_weapon.ax_strength2).to eq(10.0)
+          expect(ax_weapon.ax_modifier2.slug).to eq('ax_ca_dmg')
+          expect(ax_weapon.ax_strength2).to eq(4.0)
         end
       end
     end

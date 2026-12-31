@@ -375,12 +375,12 @@ RSpec.describe CharacterImportService, type: :service do
         expect(character.uncap_level).to eq(6)
       end
 
-      it 'clamps transcendence_step to max 10' do
+      it 'clamps transcendence_step to the character released-stage cap' do
         service = described_class.new(user, game_data)
         result = service.import
 
         character = result.created.first
-        expect(character.transcendence_step).to eq(10)
+        expect(character.transcendence_step).to eq(5)
       end
 
       it 'clamps awakening_level to max 10' do
@@ -583,7 +583,7 @@ RSpec.describe CharacterImportService, type: :service do
       end
     end
 
-    context 'assigns default awakening via model callback' do
+    describe 'assigns default awakening via model callback' do
       let(:game_data) do
         {
           'list' => [
@@ -623,7 +623,7 @@ RSpec.describe CharacterImportService, type: :service do
       }
     end
 
-    context 'game inventory format' do
+    context 'with the game inventory format' do
       it 'returns an empty array when the record is unchanged' do
         described_class.new(user, { 'list' => [game_item(granblue_id: standard_character.granblue_id, game_id: 1, evolution: '4')] }).import
 
@@ -661,7 +661,7 @@ RSpec.describe CharacterImportService, type: :service do
       end
     end
 
-    context 'extension stats format' do
+    context 'with the extension stats format' do
       before do
         # Seed an owned character
         described_class.new(user, { 'list' => [game_item(granblue_id: standard_character.granblue_id, game_id: 10, evolution: '4')] }).import
@@ -676,7 +676,7 @@ RSpec.describe CharacterImportService, type: :service do
         updates = described_class.new(user, { 'list' => [stats_item] }).preview_updates
 
         expect(updates.size).to eq(1)
-        fields = updates.first[:changes].map { |c| c[:field] }
+        fields = updates.first[:changes].pluck(:field)
         expect(fields).to include('ring1')
       end
 
@@ -694,6 +694,58 @@ RSpec.describe CharacterImportService, type: :service do
         expect(perp[:before][:raw]).to be false
         expect(perp[:after][:raw]).to be true
       end
+    end
+  end
+
+  describe 'result entries' do
+    # Errors go back to the extension verbatim, so their keys are part of the API.
+    let(:character) { create(:character) }
+
+    before do
+      Awakening.find_by(slug: 'character-balanced', object_type: 'Character') ||
+        create(:awakening, :for_character, slug: 'character-balanced')
+    end
+
+    it 'records skips with the character id, keyed by game id or granblue_id' do
+      create(:collection_character, user: user, character: character)
+      items = [{ 'param' => { 'id' => 5, 'evolution' => 3 }, 'master' => { 'id' => character.granblue_id } },
+               { 'granblue_id' => character.granblue_id, 'uncap_level' => 4 }]
+
+      result = described_class.new(user, { 'list' => items }).import
+
+      expect(result.skipped).to eq([
+                                     { game_id: 5, character_id: character.id, reason: 'Already exists' },
+                                     { granblue_id: character.granblue_id, character_id: character.id,
+                                       reason: 'Already exists' }
+                                   ])
+    end
+
+    it 'records unknown characters in each format' do
+      items = [{ 'param' => { 'id' => 5 }, 'master' => { 'id' => '3999999999' } }, { 'granblue_id' => '3999999998' }]
+
+      result = described_class.new(user, { 'list' => items }).import
+
+      expect(result.errors).to eq([
+                                    { game_id: 5, granblue_id: '3999999999', error: 'Character not found' },
+                                    { granblue_id: '3999999998', error: 'Character not found' }
+                                  ])
+    end
+
+    it 'records an exception with the item index' do
+      items = [{ 'param' => { 'id' => 5 }, 'master' => { 'id' => character.granblue_id } },
+               { 'granblue_id' => character.granblue_id }]
+      service = described_class.new(user, { 'list' => items })
+      allow(service).to receive(:build_attrs).and_raise(StandardError, 'boom')
+
+      result = service.import
+
+      expect(result.errors).to eq([{ index: 0, game_id: 5, error: 'boom' }, { index: 1, game_id: nil, error: 'boom' }])
+    end
+
+    it 'answers an empty list with a single message' do
+      result = described_class.new(user, { 'list' => [] }).import
+
+      expect(result.errors).to eq(['No character items found in data'])
     end
   end
 end

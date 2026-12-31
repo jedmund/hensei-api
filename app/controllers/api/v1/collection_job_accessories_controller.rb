@@ -2,7 +2,7 @@ module Api
   module V1
     class CollectionJobAccessoriesController < ApiController
       before_action :restrict_access
-      before_action :set_collection_job_accessory, only: [:show, :destroy]
+      before_action :set_collection_job_accessory, only: %i[show destroy]
 
       def index
         @collection_accessories = current_user.collection_job_accessories
@@ -33,8 +33,9 @@ module Api
         else
           # Check for duplicate job accessory error
           if @collection_accessory.errors[:job_accessory_id].any? { |e| e.include?('already exists') }
-            raise CollectionErrors::DuplicateJobAccessory.new(@collection_accessory.job_accessory_id)
+            raise CollectionErrors::DuplicateJobAccessory, @collection_accessory.job_accessory_id
           end
+
           render_validation_error_response(@collection_accessory)
         end
       end
@@ -47,13 +48,13 @@ module Api
       private
 
       def set_collection_job_accessory
-        @collection_job_accessory = current_user.collection_job_accessories.find(params[:id])
+        @collection_job_accessory = current_user.collection_job_accessories.find(params.expect(:id))
       rescue ActiveRecord::RecordNotFound
         raise CollectionErrors::CollectionItemNotFound.new('job accessory', params[:id])
       end
 
       def collection_job_accessory_params
-        params.require(:collection_job_accessory).permit(:job_accessory_id)
+        params.expect(collection_job_accessory: [:job_accessory_id])
       end
     end
   end

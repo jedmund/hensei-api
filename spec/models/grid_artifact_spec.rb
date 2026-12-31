@@ -10,13 +10,13 @@ RSpec.describe GridArtifact, type: :model do
   end
 
   describe 'validations' do
-    subject { build(:grid_artifact, skill1: {}, skill2: {}, skill3: {}, skill4: {}) }
+    subject(:grid_artifact) { build(:grid_artifact, skill1: {}, skill2: {}, skill3: {}, skill4: {}) }
 
     it { is_expected.to validate_presence_of(:element) }
 
     it 'validates presence of level' do
-      subject.level = nil
-      expect(subject).not_to be_valid
+      grid_artifact.level = nil
+      expect(grid_artifact).not_to be_valid
     end
 
     it 'validates level is between 1 and 5' do
@@ -34,20 +34,20 @@ RSpec.describe GridArtifact, type: :model do
 
   describe 'enums' do
     it 'defines element enum with all 6 elements' do
-      expect(GridArtifact.elements).to eq(
-        'wind' => 1,
-        'fire' => 2,
-        'water' => 3,
-        'earth' => 4,
-        'dark' => 5,
-        'light' => 6
+      expect(described_class.elements).to eq(
+        'fire' => 1,
+        'water' => 2,
+        'earth' => 3,
+        'wind' => 4,
+        'light' => 5,
+        'dark' => 6
       )
     end
 
     it 'defines proficiency enum' do
-      expect(GridArtifact.proficiencies).to include(
+      expect(described_class.proficiencies).to include(
         'sabre' => 1,
-        'spear' => 4,
+        'spear' => 3,
         'melee' => 7
       )
     end
@@ -60,15 +60,14 @@ RSpec.describe GridArtifact, type: :model do
     context 'when element does not match character' do
       it 'adds an error for mismatched element' do
         # Set character to fire element (2)
-        character.update_columns(element: 2, proficiency1: 1)
+        character.update_columns(element: 1, proficiency1: 1)
         artifact = create(:artifact, proficiency: :sabre)
 
         grid_artifact = build(:grid_artifact,
-          grid_character: grid_character,
-          artifact: artifact,
-          element: :water,
-          skill1: {}, skill2: {}, skill3: {}, skill4: {}
-        )
+                              grid_character: grid_character,
+                              artifact: artifact,
+                              element: :water,
+                              skill1: {}, skill2: {}, skill3: {}, skill4: {})
         expect(grid_artifact).not_to be_valid
         expect(grid_artifact.errors[:element]).to be_present
       end
@@ -80,40 +79,37 @@ RSpec.describe GridArtifact, type: :model do
         artifact = create(:artifact, proficiency: :sabre)
 
         grid_artifact = build(:grid_artifact,
-          grid_character: grid_character,
-          artifact: artifact,
-          element: :dark,
-          skill1: {}, skill2: {}, skill3: {}, skill4: {}
-        )
+                              grid_character: grid_character,
+                              artifact: artifact,
+                              element: :dark,
+                              skill1: {}, skill2: {}, skill3: {}, skill4: {})
         expect(grid_artifact).to be_valid
       end
     end
   end
 
   describe '#effective_proficiency' do
-    context 'for standard artifact' do
+    context 'with a standard artifact' do
       let(:artifact) { create(:artifact, proficiency: :spear) }
 
       it 'returns proficiency from base artifact' do
         grid_artifact = build(:grid_artifact,
-          artifact: artifact,
-          proficiency: nil,
-          skill1: {}, skill2: {}, skill3: {}, skill4: {}
-        )
+                              artifact: artifact,
+                              proficiency: nil,
+                              skill1: {}, skill2: {}, skill3: {}, skill4: {})
         expect(grid_artifact.effective_proficiency).to eq('spear')
       end
     end
 
-    context 'for quirk artifact' do
+    context 'with a quirk artifact' do
       let(:artifact) { create(:artifact, :quirk) }
 
       it 'returns proficiency from instance' do
         grid_artifact = build(:grid_artifact,
-          artifact: artifact,
-          proficiency: :melee,
-          level: 1,
-          skill1: {}, skill2: {}, skill3: {}, skill4: {}
-        )
+                              artifact: artifact,
+                              proficiency: :melee,
+                              level: 1,
+                              skill1: {}, skill2: {}, skill3: {}, skill4: {})
         expect(grid_artifact.effective_proficiency).to eq('melee')
       end
     end
@@ -123,13 +119,12 @@ RSpec.describe GridArtifact, type: :model do
     it 'belongs to a grid_character' do
       grid_character = create(:grid_character)
       grid_artifact = create(:grid_artifact,
-        grid_character: grid_character,
-        skill1: {}, skill2: {}, skill3: {}, skill4: {}
-      )
+                             grid_character: grid_character,
+                             skill1: {}, skill2: {}, skill3: {}, skill4: {})
       expect(grid_artifact.grid_character).to eq(grid_character)
     end
 
-    # Note: The controller handles uniqueness by destroying existing artifact before creating new one
+    # NOTE: The controller handles uniqueness by destroying existing artifact before creating new one
     # See GridArtifactsController#create lines 15-17
   end
 
@@ -138,7 +133,7 @@ RSpec.describe GridArtifact, type: :model do
     let(:grid_artifact) { create(:grid_artifact, grid_character: grid_character) }
 
     it 'can be duplicated via amoeba' do
-      expect(GridArtifact).to respond_to(:amoeba_block)
+      expect(described_class).to respond_to(:amoeba_block)
     end
   end
 

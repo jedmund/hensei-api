@@ -11,6 +11,35 @@ module CollectionSourceConcern
   private
 
   ##
+  # The shared collection-access rule: an item is linkable when it belongs to
+  # the current user, or its owner's collection is viewable by them
+  # (crew_only/everyone). Renders 403 and returns false otherwise.
+  #
+  # @param collection_item [CollectionCharacter, CollectionWeapon,
+  #   CollectionSummon, CollectionArtifact, nil]
+  # @return [Boolean] true when accessible (or the item is nil); false after a response
+  def validate_collection_access!(collection_item)
+    return true if collection_accessible?(collection_item)
+
+    render_forbidden_response('Collection is not accessible')
+    false
+  end
+
+  ##
+  # The non-rendering form of validate_collection_access!, for callers that
+  # check many items and skip the ones that fail.
+  #
+  # @param collection_item [CollectionCharacter, CollectionWeapon,
+  #   CollectionSummon, CollectionArtifact, nil]
+  # @return [Boolean] true when accessible (or the item is nil)
+  def collection_accessible?(collection_item)
+    return true unless collection_item
+
+    owner = collection_item.user
+    owner == current_user || owner.collection_viewable_by?(current_user)
+  end
+
+  ##
   # Validates that a collection item is accessible and consistent with the party's
   # existing collection source. Sets the collection source if not yet set.
   #
@@ -19,15 +48,11 @@ module CollectionSourceConcern
   # @return [Boolean] true if valid, false if a response was rendered (caller should return)
   def validate_collection_source!(party, collection_item)
     return true unless collection_item
+    # validate_collection_access! renders the 403 and returns false when the
+    # item isn't linkable; stop so the caller doesn't save the foreign link.
+    return false unless validate_collection_access!(collection_item)
 
     owner = collection_item.user
-
-    # The collection must be accessible: either owned by the current user,
-    # or the owner's collection is viewable by the current user (handles crew_only/everyone)
-    unless owner == current_user || owner.collection_viewable_by?(current_user)
-      render_forbidden_response('Collection is not accessible')
-      return false
-    end
 
     # All collection items in a party must come from the same user
     if party.collection_source_user_id.present? && party.collection_source_user_id != owner.id
@@ -38,9 +63,7 @@ module CollectionSourceConcern
     end
 
     # Set the source user if this is the first collection-linked item
-    if party.collection_source_user_id.nil?
-      party.update!(collection_source_user_id: owner.id)
-    end
+    party.update!(collection_source_user_id: owner.id) if party.collection_source_user_id.nil?
 
     true
   end
@@ -52,7 +75,7 @@ module CollectionSourceConcern
   # @param party [Party] the party to check
   # @return [void]
   def clear_collection_source_if_empty!(party)
-    return unless party.collection_source_user_id.present?
+    return if party.collection_source_user_id.blank?
 
     has_links = party.characters.where.not(collection_character_id: nil).exists? ||
                 party.weapons.where.not(collection_weapon_id: nil).exists? ||

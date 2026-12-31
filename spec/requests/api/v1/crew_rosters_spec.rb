@@ -13,9 +13,11 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
 
   describe 'GET /api/v1/crew/crew_rosters' do
     context 'as captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
-      let!(:fire_roster) { create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Fire') }
-      let!(:water_roster) { create(:crew_roster, crew: crew, created_by: user, element: 3, name: 'Water') }
+      before do
+        create(:crew_membership, crew: crew, user: user, role: :captain)
+        create(:crew_roster, crew: crew, created_by: user, element: 1, name: 'Fire')
+        create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Water')
+      end
 
       it 'returns all rosters ordered by element' do
         get '/api/v1/crew/crew_rosters', headers: auth_headers
@@ -24,13 +26,15 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         json = response.parsed_body
         rosters = json['crew_rosters']
         expect(rosters.length).to eq(2)
-        expect(rosters.map { |r| r['element'] }).to eq([2, 3])
+        expect(rosters.pluck('element')).to eq([1, 2])
       end
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
-      let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Fire') }
+      before do
+        create(:crew_membership, crew: crew, user: user, role: :member)
+        create(:crew_roster, crew: crew, created_by: user, element: 1, name: 'Fire')
+      end
 
       it 'returns rosters (visible to all crew members)' do
         get '/api/v1/crew/crew_rosters', headers: auth_headers
@@ -51,29 +55,29 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
   end
 
   describe 'GET /api/v1/crew/crew_rosters/:id' do
-    let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+    before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
     context 'with an empty roster' do
-      let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Fire') }
+      let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 1, name: 'Fire') }
 
       it 'returns the roster with empty items and members' do
         get "/api/v1/crew/crew_rosters/#{roster.id}", headers: auth_headers
 
         expect(response).to have_http_status(:ok)
         json = response.parsed_body
-        expect(json['roster']['element']).to eq(2)
+        expect(json['roster']['element']).to eq(1)
         expect(json['items']).to eq([])
         expect(json['members']).to eq([])
       end
     end
 
     context 'with items' do
-      let(:character) { create(:character, element: 2, flb: true, transcendence: true, special: false) }
-      let(:weapon) { create(:weapon, element: 2, flb: true, ulb: true, transcendence: false) }
-      let(:summon) { create(:summon, element: 2, flb: true, ulb: false, transcendence: false) }
+      let(:character) { create(:character, element: 1, flb: true, transcendence: true, max_transcendence_stage: 5, special: false) }
+      let(:weapon) { create(:weapon, element: 1, flb: true, ulb: true, transcendence: false) }
+      let(:summon) { create(:summon, element: 1, flb: true, ulb: false, transcendence: false) }
 
       let!(:roster) do
-        create(:crew_roster, :with_items, crew: crew, created_by: user, element: 2, name: 'Fire',
+        create(:crew_roster, :with_items, crew: crew, created_by: user, element: 1, name: 'Fire',
                                           characters: [character], weapons: [weapon], summons: [summon])
       end
 
@@ -88,6 +92,7 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         char_item = items.find { |i| i['type'] == 'Character' }
         expect(char_item['granblue_id']).to eq(character.granblue_id)
         expect(char_item['uncap']['flb']).to be true
+        expect(char_item['uncap']['ulb']).to be false
         expect(char_item['uncap']['transcendence']).to be true
         expect(char_item['special']).to be false
 
@@ -107,31 +112,32 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         get "/api/v1/crew/crew_rosters/#{roster.id}", headers: auth_headers
 
         json = response.parsed_body
-        item_ids = json['items'].map { |i| i['id'] }
-        roster_ids = roster.items.map { |i| i['id'] }
+        item_ids = json['items'].pluck('id')
+        roster_ids = roster.items.pluck('id')
         expect(item_ids).to eq(roster_ids)
       end
     end
 
     context 'with member collection data' do
-      let(:character) { create(:character, element: 2, flb: true, transcendence: true, special: false) }
-      let(:weapon) { create(:weapon, element: 2, flb: true, ulb: true, transcendence: true) }
+      let(:character) { create(:character, element: 1, flb: true, transcendence: true, max_transcendence_stage: 5, special: false) }
+      let(:story_character) { create(:character, :special_ulb, element: 1) }
+      let(:weapon) { create(:weapon, element: 1, flb: true, ulb: true, transcendence: true) }
 
       let!(:roster) do
-        create(:crew_roster, :with_items, crew: crew, created_by: user, element: 2, name: 'Fire',
-                                          characters: [character], weapons: [weapon])
+        create(:crew_roster, :with_items, crew: crew, created_by: user, element: 1, name: 'Fire',
+                                          characters: [character, story_character], weapons: [weapon])
       end
 
       let(:member_user) { create(:user) }
-      let!(:member_membership) { create(:crew_membership, crew: crew, user: member_user, role: :member) }
 
-      let!(:collection_char) do
+      before do
+        create(:crew_membership, crew: crew, user: member_user, role: :member)
         create(:collection_character, user: member_user, character: character,
                                       uncap_level: 5, transcendence_step: 3)
-      end
-      let!(:collection_wpn) do
         create(:collection_weapon, user: member_user, weapon: weapon,
                                    uncap_level: 4, transcendence_step: 0)
+        create(:collection_character, user: member_user, character: story_character,
+                                      uncap_level: 5, transcendence_step: 0)
       end
 
       it 'returns member ownership with uncap data from both entity and collection' do
@@ -144,18 +150,16 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         expect(member['username']).to eq(member_user.username)
 
         char_ownership = member['characters'].find { |c| c['id'] == character.id }
-        expect(char_ownership['uncap_level']).to eq(5)
-        expect(char_ownership['transcendence_step']).to eq(3)
-        expect(char_ownership['flb']).to be true
-        expect(char_ownership['transcendence']).to be true
-        expect(char_ownership['special']).to be false
+        expect(char_ownership).to include('uncap_level' => 5, 'transcendence_step' => 3, 'flb' => true, 'ulb' => false,
+                                          'transcendence' => true, 'special' => false)
+
+        story_ownership = member['characters'].find { |c| c['id'] == story_character.id }
+        expect(story_ownership).to include('uncap_level' => 5, 'transcendence_step' => 0, 'flb' => true, 'ulb' => true,
+                                           'transcendence' => false, 'special' => true)
 
         wpn_ownership = member['weapons'].find { |w| w['id'] == weapon.id }
-        expect(wpn_ownership['uncap_level']).to eq(4)
-        expect(wpn_ownership['transcendence_step']).to eq(0)
-        expect(wpn_ownership['flb']).to be true
-        expect(wpn_ownership['ulb']).to be true
-        expect(wpn_ownership['transcendence']).to be true
+        expect(wpn_ownership).to include('uncap_level' => 4, 'transcendence_step' => 0, 'flb' => true, 'ulb' => true,
+                                         'transcendence' => true)
       end
 
       it 'returns empty arrays for members who do not own the items' do
@@ -178,19 +182,19 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         get "/api/v1/crew/crew_rosters/#{roster.id}", headers: auth_headers
 
         json = response.parsed_body
-        member_ids = json['members'].map { |m| m['user_id'] }
+        member_ids = json['members'].pluck('user_id')
         expect(member_ids).not_to include(retired_user.id)
       end
     end
   end
 
   describe 'PUT /api/v1/crew/crew_rosters/:id' do
-    let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Fire') }
-    let(:character) { create(:character, element: 2) }
-    let(:weapon) { create(:weapon, element: 2) }
+    let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 1, name: 'Fire') }
+    let(:character) { create(:character, element: 1) }
+    let(:weapon) { create(:weapon, element: 1) }
 
     context 'as captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
       it 'updates roster items' do
         put "/api/v1/crew/crew_rosters/#{roster.id}",
@@ -200,7 +204,7 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
         expect(response).to have_http_status(:ok)
         roster.reload
         expect(roster.items.length).to eq(2)
-        expect(roster.items.map { |i| i['type'] }).to contain_exactly('Character', 'Weapon')
+        expect(roster.items.pluck('type')).to contain_exactly('Character', 'Weapon')
       end
 
       it 'updates roster name' do
@@ -225,7 +229,7 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
     end
 
     context 'as vice captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :vice_captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :vice_captain) }
 
       it 'allows updates (officers can edit)' do
         put "/api/v1/crew/crew_rosters/#{roster.id}",
@@ -237,7 +241,7 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      before { create(:crew_membership, crew: crew, user: user, role: :member) }
 
       it 'returns unauthorized' do
         put "/api/v1/crew/crew_rosters/#{roster.id}",
@@ -251,27 +255,27 @@ RSpec.describe 'Api::V1::CrewRosters', type: :request do
   end
 
   describe 'DELETE /api/v1/crew/crew_rosters/:id' do
-    let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 2, name: 'Fire') }
+    let!(:roster) { create(:crew_roster, crew: crew, created_by: user, element: 1, name: 'Fire') }
 
     context 'as captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
       it 'deletes the roster' do
-        expect {
+        expect do
           delete "/api/v1/crew/crew_rosters/#{roster.id}", headers: auth_headers
-        }.to change(CrewRoster, :count).by(-1)
+        end.to change(CrewRoster, :count).by(-1)
 
         expect(response).to have_http_status(:no_content)
       end
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      before { create(:crew_membership, crew: crew, user: user, role: :member) }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           delete "/api/v1/crew/crew_rosters/#{roster.id}", headers: auth_headers
-        }.not_to change(CrewRoster, :count)
+        end.not_to change(CrewRoster, :count)
 
         expect(response).to have_http_status(:unauthorized)
       end

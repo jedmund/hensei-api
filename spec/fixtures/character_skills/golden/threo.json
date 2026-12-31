@@ -3,6 +3,7 @@
     {
       "kind": "ability",
       "position": 1,
+      "game_action_id": "243591",
       "versions": [
         {
           "name_en": "Vorpal Rage",
@@ -12,6 +13,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
+          "game_icon": "1189_1",
+          "game_action_id": "243591",
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -31,9 +34,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Jammed",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%-90%",
               "amount_max": null,
               "duration": [
@@ -47,9 +56,15 @@
               "damage_cap": null
             },
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "DMG Amplified",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%",
               "amount_max": null,
               "duration": [
@@ -64,8 +79,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Drain",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "(Healing cap: 3333)",
               "amount_max": null,
               "duration": [
@@ -80,8 +101,14 @@
             },
             {
               "type": "heal",
+              "category": null,
               "target": "caster",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -104,6 +131,8 @@
           "variant_role": "form_alt",
           "ordinal": 2,
           "type_color": "damage",
+          "game_icon": "1189_1",
+          "game_action_id": null,
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -123,9 +152,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Jammed",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%-90%",
               "amount_max": null,
               "duration": [
@@ -139,9 +174,15 @@
               "damage_cap": null
             },
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "DMG Amplified",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%",
               "amount_max": null,
               "duration": [
@@ -161,6 +202,7 @@
     {
       "kind": "ability",
       "position": 2,
+      "game_action_id": "243601",
       "versions": [
         {
           "name_en": "Berserk Forge",
@@ -170,6 +212,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
+          "game_icon": "1190_1",
+          "game_action_id": "243601",
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -191,8 +235,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Counters on Dodge/DMG",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "200%",
               "amount_max": null,
               "duration": [
@@ -215,6 +265,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "damage",
+          "game_icon": "1190_1",
+          "game_action_id": "243601",
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -235,8 +287,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Guaranteed TA",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -251,8 +309,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Bonus Earth DMG",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%",
               "amount_max": null,
               "duration": [
@@ -267,8 +331,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Full Hostility (Can't be removed)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -291,6 +361,8 @@
           "variant_role": "form_alt",
           "ordinal": 3,
           "type_color": "damage",
+          "game_icon": "1190_1",
+          "game_action_id": null,
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -316,6 +388,7 @@
     {
       "kind": "ability",
       "position": 3,
+      "game_action_id": "243611",
       "versions": [
         {
           "name_en": "Ground Zero",
@@ -325,6 +398,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
+          "game_icon": "391_1",
+          "game_action_id": "243611",
           "cooldown": 8,
           "initial_cooldown": null,
           "duration": [
@@ -348,9 +423,15 @@
           ],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Shield",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "3000",
               "amount_max": null,
               "duration": [
@@ -373,6 +454,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "damage",
+          "game_icon": "391_1",
+          "game_action_id": "243611",
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -396,8 +479,14 @@
           "effects": [
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
               "status": "Earth DEF Lowered",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": "1023",
               "amount": "25%",
               "amount_max": null,
               "duration": [
@@ -418,8 +507,10 @@
           "description_en": "Damage increased and damage cap increased to ~2,040,000.\nShield endurance increased to Shield.\n(When HP is below 25%: Also gain Tri-Slash.)",
           "description_jp": "自分のHPを犠牲にして敵全体に無属性ダメージ(消費HPの100(++で300)倍)/自分にバリア効果(3000)(+で/土属性防御DOWN(25%))(++で/瀕死状態の場合、ターン進行時に攻撃行動を3回行う効果)",
           "variant_role": "transcendence_upgrade",
-          "ordinal": 2,
+          "ordinal": 3,
           "type_color": "damage",
+          "game_icon": "391_1",
+          "game_action_id": "243611",
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -443,8 +534,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Shield",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "15,000",
               "amount_max": null,
               "duration": [
@@ -458,9 +555,15 @@
               "damage_cap": null
             },
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Tri-Slash",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -483,6 +586,8 @@
           "variant_role": "form_alt",
           "ordinal": 4,
           "type_color": "damage",
+          "game_icon": "391_1",
+          "game_action_id": null,
           "cooldown": 8,
           "initial_cooldown": null,
           "duration": [
@@ -505,9 +610,15 @@
           ],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Shield",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "3000",
               "amount_max": null,
               "duration": [
@@ -527,6 +638,7 @@
     {
       "kind": "ability",
       "position": 4,
+      "game_action_id": "243621",
       "versions": [
         {
           "name_en": "Three-Tiger's Blessing",
@@ -536,6 +648,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
+          "game_icon": "362_3",
+          "game_action_id": "243621",
           "cooldown": null,
           "initial_cooldown": 10,
           "duration": [
@@ -558,8 +672,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "C.A. Instant Standby",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -574,8 +694,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Autoignition (Can't be removed)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -590,8 +716,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Tiger's Blessing",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -614,6 +746,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 2,
           "type_color": "buff",
+          "game_icon": "362_3",
+          "game_action_id": "243621",
           "cooldown": null,
           "initial_cooldown": 10,
           "duration": [
@@ -643,6 +777,8 @@
           "variant_role": "form_alt",
           "ordinal": 3,
           "type_color": "buff",
+          "game_icon": "362_3",
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": 10,
           "duration": [
@@ -665,8 +801,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "C.A. Instant Standby",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -681,8 +823,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Autoignition (Can't be removed)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -697,8 +845,14 @@
             },
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Tiger's Blessing",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -718,6 +872,7 @@
     {
       "kind": "ougi",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Astro Divergence",
@@ -727,6 +882,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -745,8 +902,14 @@
           "effects": [
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -769,6 +932,8 @@
           "variant_role": "form_alt",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -787,8 +952,14 @@
           "effects": [
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -811,6 +982,8 @@
           "variant_role": "uncap_upgrade",
           "ordinal": 3,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -828,9 +1001,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Earth ATK Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "20%",
               "amount_max": null,
               "duration": [
@@ -845,8 +1024,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -869,6 +1054,8 @@
           "variant_role": "uncap_upgrade",
           "ordinal": 4,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -887,8 +1074,14 @@
           "effects": [
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -911,6 +1104,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 5,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -928,9 +1123,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Earth ATK Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "20%",
               "amount_max": null,
               "duration": [
@@ -945,8 +1146,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -961,8 +1168,14 @@
             },
             {
               "type": "dispel",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -985,6 +1198,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 6,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1003,8 +1218,14 @@
           "effects": [
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -1027,6 +1248,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 7,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1044,9 +1267,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Earth ATK Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "20%",
               "amount_max": null,
               "duration": [
@@ -1061,8 +1290,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -1077,8 +1312,14 @@
             },
             {
               "type": "dispel",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -1101,6 +1342,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 8,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1119,8 +1362,14 @@
           "effects": [
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -1140,6 +1389,7 @@
     {
       "kind": "support",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Supernatural",
@@ -1149,6 +1399,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318181",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1169,8 +1421,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
-              "status": "Undying (Can't be removed) 3",
+              "status": "Undying (Can't be removed)",
+              "status_variant": [
+                3,
+                "uses"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -1193,6 +1451,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318181",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1213,8 +1473,14 @@
           "effects": [
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
-              "status": "ATK Lowered 2",
+              "status": "ATK Lowered",
+              "status_variant": [
+                2,
+                "turns"
+              ],
+              "game_status_id": null,
               "amount": "25%",
               "amount_max": null,
               "duration": [
@@ -1229,8 +1495,14 @@
             },
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
-              "status": "DEF Lowered 2",
+              "status": "DEF Lowered",
+              "status_variant": [
+                2,
+                "turns"
+              ],
+              "game_status_id": null,
               "amount": "25%",
               "amount_max": null,
               "duration": [
@@ -1250,6 +1522,7 @@
     {
       "kind": "support",
       "position": 2,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Ferox Tigris",
@@ -1259,6 +1532,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318201",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1286,6 +1561,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318201",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1310,6 +1587,7 @@
     {
       "kind": "support",
       "position": 3,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Start Strong, End Strongest",
@@ -1319,6 +1597,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318211",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -1346,6 +1626,8 @@
           "variant_role": "transcendence_upgrade",
           "ordinal": 2,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "318211",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [

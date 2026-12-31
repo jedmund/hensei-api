@@ -13,20 +13,20 @@ class CollectionWeaponBullet < ApplicationRecord
   private
 
   def position_within_bounds
-    return unless collection_weapon&.weapon&.bullet_slots.present?
+    return if collection_weapon&.weapon&.bullet_slots.blank?
 
     max_position = collection_weapon.weapon.bullet_slots.length - 1
-    unless position.present? && position >= 0 && position <= max_position
-      errors.add(:position, "must be between 0 and #{max_position}")
-    end
+    return if position.present? && position >= 0 && position <= max_position
+
+    errors.add(:position, "must be between 0 and #{max_position}")
   end
 
   def bullet_type_matches_slot
     return unless collection_weapon&.weapon&.bullet_slots.present? && bullet.present? && position.present?
 
     expected_type = collection_weapon.weapon.bullet_slots[position]
-    unless bullet.bullet_type == expected_type
-      errors.add(:bullet, "type must match the slot type at position #{position}")
-    end
+    return if bullet.bullet_type == expected_type
+
+    errors.add(:bullet, "type must match the slot type at position #{position}")
   end
 end

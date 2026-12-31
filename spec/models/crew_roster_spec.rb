@@ -8,7 +8,9 @@ RSpec.describe CrewRoster, type: :model do
 
   describe 'associations' do
     it { is_expected.to belong_to(:crew) }
-    it { is_expected.to belong_to(:created_by).class_name('User') }
+    # Optional so a creator can delete their account; still required on create.
+    it { is_expected.to belong_to(:created_by).class_name('User').without_validating_presence }
+    it { is_expected.to validate_presence_of(:created_by).on(:create) }
   end
 
   describe 'validations' do
@@ -19,8 +21,8 @@ RSpec.describe CrewRoster, type: :model do
     it { is_expected.to validate_presence_of(:element) }
 
     it 'validates element uniqueness per crew' do
-      create(:crew_roster, crew: crew, created_by: user, element: 2)
-      duplicate = build(:crew_roster, crew: crew, created_by: user, element: 2)
+      create(:crew_roster, crew: crew, created_by: user, element: 1)
+      duplicate = build(:crew_roster, crew: crew, created_by: user, element: 1)
 
       expect(duplicate).not_to be_valid
       expect(duplicate.errors[:element]).to be_present
@@ -28,8 +30,8 @@ RSpec.describe CrewRoster, type: :model do
 
     it 'allows same element across different crews' do
       other_crew = create(:crew)
-      create(:crew_roster, crew: crew, created_by: user, element: 2)
-      other_roster = build(:crew_roster, crew: other_crew, created_by: user, element: 2)
+      create(:crew_roster, crew: crew, created_by: user, element: 1)
+      other_roster = build(:crew_roster, crew: other_crew, created_by: user, element: 1)
 
       expect(other_roster).to be_valid
     end
@@ -72,9 +74,9 @@ RSpec.describe CrewRoster, type: :model do
 
   describe '.seed_for_crew!' do
     it 'creates one roster per element' do
-      expect {
+      expect do
         described_class.seed_for_crew!(crew, user)
-      }.to change(described_class, :count).by(6)
+      end.to change(described_class, :count).by(6)
 
       expect(crew.crew_rosters.pluck(:element).sort).to eq([1, 2, 3, 4, 5, 6])
     end
@@ -82,9 +84,9 @@ RSpec.describe CrewRoster, type: :model do
     it 'is idempotent' do
       described_class.seed_for_crew!(crew, user)
 
-      expect {
+      expect do
         described_class.seed_for_crew!(crew, user)
-      }.not_to change(described_class, :count)
+      end.not_to change(described_class, :count)
     end
   end
 

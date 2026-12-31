@@ -39,6 +39,29 @@ RSpec.describe 'Api::V1::Characters', type: :request do
       expect(response.parsed_body['id']).to eq(character.id)
     end
 
+    it 'picks the base or the style-shifted character sharing a granblue_id' do
+      style = create(:character, granblue_id: character.granblue_id, style_swap: true)
+
+      get "/api/v1/characters/#{character.granblue_id}"
+      expect(response.parsed_body['id']).to eq(character.id)
+
+      get "/api/v1/characters/#{character.granblue_id}?style_swap=true"
+      expect(response.parsed_body['id']).to eq(style.id)
+    end
+
+    it 'serializes distinct ULB and released transcendence-stage capabilities' do
+      character.update!(transcendence: true, max_transcendence_stage: 1)
+
+      get "/api/v1/characters/#{character.id}"
+
+      expect(response.parsed_body['uncap']).to include(
+        'flb' => true,
+        'ulb' => false,
+        'transcendence' => true,
+        'max_transcendence_stage' => 1
+      )
+    end
+
     it 'returns nested skills in the full character view' do
       status = Status.create!(
         name_en: 'Utopia',
@@ -202,27 +225,27 @@ RSpec.describe 'Api::V1::Characters', type: :request do
       {
         character: {
           granblue_id: '3040999000', name_en: 'Test Character', name_jp: 'テストキャラ',
-          rarity: 3, element: 1, proficiency1: 1
+          rarity: 3, element: 4, proficiency1: 1, gender: 2
         }
       }
     end
 
     it 'creates a character as editor and returns it' do
-      expect {
+      expect do
         post '/api/v1/characters', params: valid_params.to_json, headers: editor_headers
-      }.to change(Character, :count).by(1)
+      end.to change(Character, :count).by(1)
       expect(response).to have_http_status(:created)
 
       json = response.parsed_body
       expect(json['granblue_id']).to eq('3040999000')
       expect(json['name']['en']).to eq('Test Character')
-      expect(json['element']).to eq(1)
+      expect(json['element']).to eq(4)
     end
 
     it 'rejects creation by regular user' do
-      expect {
+      expect do
         post '/api/v1/characters', params: valid_params.to_json, headers: user_headers
-      }.not_to change(Character, :count)
+      end.not_to change(Character, :count)
       expect(response).to have_http_status(:unauthorized)
     end
   end
@@ -245,17 +268,99 @@ RSpec.describe 'Api::V1::Characters', type: :request do
           headers: user_headers
       expect(response).to have_http_status(:unauthorized)
     end
+
+    context 'when the character has stored wikitext' do
+      let(:fetched_at) { 2.days.ago.change(usec: 0) }
+      let!(:character) { create(:character, wiki_raw: '{{Character|name=Vikala}}', wiki_raw_fetched_at: fetched_at) }
+
+      it 'keeps the wikitext when the update sends a blank one' do
+        put "/api/v1/characters/#{character.id}",
+            params: { character: { name_en: 'Vikala', wiki_raw: '' } }.to_json,
+            headers: editor_headers
+
+        expect(response).to have_http_status(:ok)
+        character.reload
+        expect(character.name_en).to eq('Vikala')
+        expect(character.wiki_raw).to eq('{{Character|name=Vikala}}')
+        expect(character.wiki_raw_fetched_at).to eq(fetched_at)
+      end
+
+      it "doesn't read or touch the wikitext when the update doesn't send it" do
+        queries = []
+        callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('"sources"') }
+        ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+          put "/api/v1/characters/#{character.id}", params: { character: { name_en: 'Renamed' } }.to_json,
+                                                    headers: editor_headers
+        end
+
+        expect(response).to have_http_status(:ok)
+        expect(queries.join).not_to include('"sources"."body"')
+        expect(character.reload).to have_attributes(name_en: 'Renamed', wiki_raw: '{{Character|name=Vikala}}',
+                                                    wiki_raw_fetched_at: fetched_at)
+      end
+
+      it 'replaces the wikitext and stamps the fetch date when the update sends new text' do
+        put "/api/v1/characters/#{character.id}",
+            params: { character: { wiki_raw: '{{Character|name=Vikala (Summer)}}' } }.to_json,
+            headers: editor_headers
+
+        expect(response).to have_http_status(:ok)
+        character.reload
+        expect(character.wiki_raw).to eq('{{Character|name=Vikala (Summer)}}')
+        expect(character.wiki_raw_fetched_at).to be > fetched_at
+      end
+    end
+  end
+
+  describe 'fetch dates (from sources)' do
+    let(:fetched_at) { Time.utc(2026, 10, 1, 9) }
+    let!(:character) { create(:character, wiki_raw: '{{Character}}', wiki_raw_fetched_at: fetched_at) }
+
+    it 'shows them on the character itself' do
+      get "/api/v1/characters/#{character.id}"
+      expect(Time.zone.parse(response.parsed_body['wiki_raw_fetched_at'])).to eq(fetched_at)
+      expect(response.parsed_body).to have_key('wiki_raw_jp_fetched_at')
+    end
+
+    it 'leaves them out of a nested render, which reads no sources' do
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] if payload[:sql].include?('"sources"') }
+      hash = ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+        Api::V1::CharacterBlueprint.render_as_hash(Character.find(character.id), view: :full)
+      end
+      expect(hash).not_to have_key(:wiki_raw_fetched_at)
+      expect(queries).to be_empty
+    end
   end
 
   describe 'GET /api/v1/characters/:id/raw' do
     let!(:character) { create(:character) }
 
     it 'returns raw character data with expected fields' do
-      get "/api/v1/characters/#{character.id}/raw"
+      get "/api/v1/characters/#{character.id}/raw", headers: editor_headers
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json['id']).to eq(character.id)
       expect(json).to have_key('wiki_raw')
+    end
+
+    it 'reads the sources from the store, in the same shape' do
+      payload = { 'id' => character.granblue_id, 'ability' => { '1' => { 'name' => 'Fire' } } }
+      Source.put(character, :wiki_raw, '{{Character}}', skip_owner_hook: true)
+      Source.put(character, :game_raw_en, payload, skip_owner_hook: true)
+
+      get "/api/v1/characters/#{character.id}/raw", headers: editor_headers
+
+      json = response.parsed_body
+      expect(json).to include('wiki_raw' => '{{Character}}', 'game_raw_en' => payload, 'game_raw_jp' => nil)
+    end
+
+    it 'is for editors only' do
+      get "/api/v1/characters/#{character.id}/raw", headers: user_headers
+      expect(response).to have_http_status(:unauthorized)
+
+      get "/api/v1/characters/#{character.id}/raw"
+      expect(response).to have_http_status(:unauthorized)
     end
   end
 end

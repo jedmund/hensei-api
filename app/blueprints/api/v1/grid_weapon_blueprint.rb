@@ -4,7 +4,7 @@ module Api
   module V1
     class GridWeaponBlueprint < ApiBlueprint
       fields :mainhand, :position, :uncap_level, :transcendence_step, :element, :exorcism_level, :orphaned,
-             :notes_synced
+             :notes_synced, :seal_state, :unseal_priority
 
       field :collection_weapon_id
       field :out_of_sync, if: ->(_field, gw, _options) { gw.collection_weapon_id.present? } do |gw|
@@ -22,7 +22,8 @@ module Api
       # Minimal view for party list cards
       view :list do
         excludes :exorcism_level,
-                 :orphaned, :collection_weapon_id, :out_of_sync, :out_of_sync_fields, :notes_synced
+                 :orphaned, :collection_weapon_id, :out_of_sync, :out_of_sync_fields, :notes_synced,
+                 :seal_state, :unseal_priority
         association :weapon, blueprint: WeaponBlueprint, view: :list
       end
 
@@ -44,10 +45,13 @@ module Api
           skills
         end
 
+        field :skill_level, if: ->(_field_name, w, _options) { w.skill_level.present? }, &:skill_level
+
         field :befoulment, if: ->(_field_name, w, _options) { w.befoulment_modifier.present? } do |w|
           {
             modifier: WeaponStatModifierBlueprint.render_as_hash(w.befoulment_modifier),
             strength: w.befoulment_strength,
+            permeation: w.befoulment_permeation,
             exorcism_level: w.exorcism_level
           }
         end
@@ -60,14 +64,22 @@ module Api
         end
 
         association :weapon, blueprint: WeaponBlueprint, view: :full,
-                    if: ->(_field_name, w, _options) { w.weapon.present? }
+                             if: ->(_field_name, w, _options) { w.weapon.present? }
 
-        association :weapon_keys,
-                    blueprint: WeaponKeyBlueprint,
-                    if: ->(_field_name, w, _options) {
-                      w.weapon.present? &&
-                        w.weapon.effective_has_weapon_keys
-                    }
+        # Each key with the skill it gives this weapon (WeaponKeySkill), for the Skills tab
+        field :weapon_keys,
+              if: lambda { |_field_name, w, _options|
+                w.weapon.present? &&
+                  w.weapon.effective_has_weapon_keys
+              } do |w|
+          keys = w.weapon_keys
+          skills = WeaponKeySkill.where(weapon_granblue_id: w.weapon.granblue_id, weapon_key_id: keys.map(&:id))
+                                 .index_by(&:weapon_key_id)
+          keys.map do |key|
+            WeaponKeyBlueprint.render_as_hash(key)
+                              .merge(skill_versions: WeaponKeySkillBlueprint.versions(skills[key.id], w.weapon))
+          end
+        end
 
         field :bullets, if: ->(_field_name, w, _options) { w.weapon&.bullet_slots&.any? } do |w|
           w.grid_weapon_bullets.sort_by(&:position).map do |gwb|
@@ -77,7 +89,7 @@ module Api
 
         field :description, if: ->(_field_name, gw, _options) { gw.description.present? }
         association :substitutions, blueprint: SubstitutionBlueprint,
-                    if: ->(_field_name, gw, _options) { !gw.is_substitute? && gw.substitutions.any? }
+                                    if: ->(_field_name, gw, _options) { !gw.is_substitute? && gw.substitutions.any? }
       end
 
       view :full do

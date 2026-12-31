@@ -18,16 +18,16 @@ namespace :granblue do
       size = args[:size]
 
       # Include character model
-      Dir.glob("#{Rails.root}/app/models/character.rb").each { |file| require file }
+      Dir.glob(Rails.root.join('app/models/character.rb').to_s).each { |file| require file }
 
       # Set up filepath
-      dir = "#{Rails.root}/export/"
+      dir = Rails.root.join('export/').to_s
       filename = "#{dir}/character-#{size}.txt"
-      FileUtils.mkdir(dir) unless Dir.exist?(dir)
+      FileUtils.mkdir_p(dir)
 
       # Write to file
       File.open(filename, 'w+') do |f|
-        Character.all.each do |c|
+        Character.find_each do |c|
           f.write("#{build_chara_url("#{c.granblue_id}_01", size)} \n")
           f.write("#{build_chara_url("#{c.granblue_id}_02", size)} \n")
           f.write("#{build_chara_url("#{c.granblue_id}_03", size)} \n") if c.flb

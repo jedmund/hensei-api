@@ -44,6 +44,11 @@ module Api
 
       def update
         rule = DifficultyRule.find_by(id: params[:id])
+        workspace = PartyDifficulty::DraftWorkspace.for(current_user)
+        if !rule && (creation = workspace.created_rule_draft(params[:id]))
+          draft = workspace.update_created_rule!(creation, rule_params)
+          return render json: draft_envelope(draft)
+        end
         return render_not_found_response('difficulty_rule') unless rule
 
         draft = PartyDifficulty::DraftWorkspace.for(current_user).stage!(
@@ -54,6 +59,11 @@ module Api
 
       def destroy
         rule = DifficultyRule.find_by(id: params[:id])
+        workspace = PartyDifficulty::DraftWorkspace.for(current_user)
+        if !rule && (creation = workspace.created_rule_draft(params[:id]))
+          workspace.delete_draft!(creation)
+          return head :no_content
+        end
         return render_not_found_response('difficulty_rule') unless rule
 
         PartyDifficulty::DraftWorkspace.for(current_user).stage!(
@@ -65,7 +75,8 @@ module Api
       def types
         render json: {
           types: PartyDifficulty::Rules.registered_types,
-          grouped: PartyDifficulty::Rules.types_grouped_by_component
+          grouped: PartyDifficulty::Rules.types_grouped_by_component,
+          definitions: PartyDifficulty::Rules::EditorDefinitions.all
         }
       end
 
@@ -75,10 +86,11 @@ module Api
       # so strong-params can't enumerate keys generically — DifficultyRule's
       # params_valid_for_rule_type validator constrains the payload after assignment.
       # Reject non-hash params explicitly so callers get a 422 instead of having
-      # the field silently dropped.
+      # the field silently dropped. `params: {}` is listed so a payload holding
+      # only params still passes expect; the raw value below replaces it.
       def rule_params
-        permitted = params.require(:difficulty_rule).permit(:name, :description, :component,
-                                                            :rule_type, :weight, :active)
+        permitted = params.expect(difficulty_rule: [:name, :description, :component,
+                                                    :rule_type, :weight, :active, { params: {} }])
         raw = params.require(:difficulty_rule)[:params]
 
         case raw

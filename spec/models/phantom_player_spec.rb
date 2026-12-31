@@ -2,20 +2,21 @@ require 'rails_helper'
 
 RSpec.describe PhantomPlayer, type: :model do
   describe 'associations' do
-    it { should belong_to(:crew) }
-    it { should belong_to(:claimed_by).class_name('User').optional }
-    it { should belong_to(:claimed_from_membership).class_name('CrewMembership').optional }
-    it { should have_many(:gw_individual_scores) }
+    it { is_expected.to belong_to(:crew) }
+    it { is_expected.to belong_to(:claimed_by).class_name('User').optional }
+    it { is_expected.to belong_to(:claimed_from_membership).class_name('CrewMembership').optional }
+    it { is_expected.to have_many(:gw_individual_scores) }
   end
 
   describe 'validations' do
-    it { should validate_presence_of(:name) }
-    it { should validate_length_of(:name).is_at_most(100) }
-    it { should validate_length_of(:granblue_id).is_at_most(20) }
+    it { is_expected.to validate_presence_of(:name) }
+    it { is_expected.to validate_length_of(:name).is_at_most(100) }
+    it { is_expected.to validate_length_of(:granblue_id).is_at_most(20) }
 
     describe 'granblue_id uniqueness within crew' do
       let(:crew) { create(:crew) }
-      let!(:existing) { create(:phantom_player, crew: crew, granblue_id: '12345678') }
+
+      before { create(:phantom_player, crew: crew, granblue_id: '12345678') }
 
       it 'rejects duplicate granblue_id in same crew' do
         phantom = build(:phantom_player, crew: crew, granblue_id: '12345678')
@@ -67,26 +68,32 @@ RSpec.describe PhantomPlayer, type: :model do
   describe 'scopes' do
     let(:crew) { create(:crew) }
     let(:member) { create(:user) }
-    let!(:membership) { create(:crew_membership, crew: crew, user: member, role: :member) }
-    let!(:unclaimed) { create(:phantom_player, crew: crew) }
-    let!(:claimed) { create(:phantom_player, crew: crew, claimed_by: member) }
-    let!(:confirmed) { create(:phantom_player, crew: crew, claimed_by: member, claim_confirmed: true) }
+    let(:unclaimed) { create(:phantom_player, crew: crew) }
+    let(:claimed) { create(:phantom_player, crew: crew, claimed_by: member) }
+    let(:confirmed) { create(:phantom_player, crew: crew, claimed_by: member, claim_confirmed: true) }
+
+    before do
+      create(:crew_membership, crew: crew, user: member, role: :member)
+      unclaimed
+      claimed
+      confirmed
+    end
 
     describe '.unclaimed' do
       it 'returns only unclaimed phantoms' do
-        expect(PhantomPlayer.unclaimed).to contain_exactly(unclaimed)
+        expect(described_class.unclaimed).to contain_exactly(unclaimed)
       end
     end
 
     describe '.claimed' do
       it 'returns claimed phantoms (confirmed or not)' do
-        expect(PhantomPlayer.claimed).to contain_exactly(claimed, confirmed)
+        expect(described_class.claimed).to contain_exactly(claimed, confirmed)
       end
     end
 
     describe '.pending_confirmation' do
       it 'returns claimed but unconfirmed phantoms' do
-        expect(PhantomPlayer.pending_confirmation).to contain_exactly(claimed)
+        expect(described_class.pending_confirmation).to contain_exactly(claimed)
       end
     end
   end
@@ -95,7 +102,8 @@ RSpec.describe PhantomPlayer, type: :model do
     let(:crew) { create(:crew) }
     let(:phantom) { create(:phantom_player, crew: crew) }
     let(:member) { create(:user) }
-    let!(:membership) { create(:crew_membership, crew: crew, user: member, role: :member) }
+
+    before { create(:crew_membership, crew: crew, user: member, role: :member) }
 
     it 'assigns the phantom to the user' do
       phantom.assign_to(member)
@@ -128,7 +136,7 @@ RSpec.describe PhantomPlayer, type: :model do
 
     context 'with individual scores' do
       let(:gw_event) { create(:gw_event) }
-      let(:participation) { create(:crew_gw_participation, crew: crew, gw_event: gw_event) }
+      let(:participation) { create(:crew_gw_participation, crew: crew, event: gw_event) }
       let!(:phantom_score) do
         create(:gw_individual_score,
                crew_gw_participation: participation,
@@ -144,9 +152,80 @@ RSpec.describe PhantomPlayer, type: :model do
         expect(phantom_score.crew_membership).to eq(membership)
         expect(phantom_score.phantom_player).to be_nil
       end
+
+      it 'moves every score when the member has none for the same rounds' do
+        interlude = create(:gw_individual_score, crew_gw_participation: participation, phantom_player: phantom,
+                                                 crew_membership: nil, round: :interlude)
+        other_round = create(:gw_individual_score, crew_gw_participation: participation, crew_membership: membership,
+                                                   round: :finals_day_1)
+
+        phantom.confirm_claim!(member)
+
+        expect(GwIndividualScore.where(crew_membership: membership))
+          .to contain_exactly(phantom_score, interlude, other_round)
+        expect(GwIndividualScore.where(phantom_player: phantom)).to be_empty
+      end
+
+      context 'when the member already has a score for the same round' do
+        let!(:member_score) do
+          create(:gw_individual_score,
+                 crew_gw_participation: participation,
+                 crew_membership: membership,
+                 round: :preliminaries,
+                 score: 2_000_000)
+        end
+        let!(:phantom_finals) do
+          create(:gw_individual_score,
+                 crew_gw_participation: participation,
+                 phantom_player: phantom,
+                 crew_membership: nil,
+                 round: :finals_day_1,
+                 score: 3_000_000)
+        end
+        let!(:other_participation_score) do
+          create(:gw_individual_score,
+                 crew_gw_participation: create(:crew_gw_participation, crew: crew),
+                 phantom_player: phantom,
+                 crew_membership: nil,
+                 round: :preliminaries,
+                 score: 4_000_000)
+        end
+
+        it "keeps the member's score and drops the phantom's" do
+          phantom.confirm_claim!(member)
+
+          expect(member_score.reload.score).to eq(2_000_000)
+          expect(GwIndividualScore.exists?(phantom_score.id)).to be false
+        end
+
+        it 'moves the phantom scores that do not overlap' do
+          phantom.confirm_claim!(member)
+
+          expect(phantom_finals.reload.crew_membership).to eq(membership)
+          expect(other_participation_score.reload.crew_membership).to eq(membership)
+          expect(GwIndividualScore.where(crew_membership: membership).count).to eq(3)
+        end
+
+        it 'confirms and soft deletes the phantom' do
+          phantom.confirm_claim!(member)
+          phantom.reload
+
+          expect(phantom.claim_confirmed).to be true
+          expect(phantom.deleted_at).to be_present
+        end
+      end
+
+      it 'leaves the claim pending and the scores untouched when the save fails' do
+        allow(phantom).to receive(:save!).and_raise(ActiveRecord::RecordInvalid)
+
+        expect { phantom.confirm_claim!(member) }.to raise_error(ActiveRecord::RecordInvalid)
+        expect(phantom.reload.claim_confirmed).to be false
+        expect(phantom_score.reload.phantom_player).to eq(phantom)
+        expect(phantom_score.crew_membership).to be_nil
+      end
     end
 
-    context 'joined_at transfer' do
+    describe 'joined_at transfer' do
       it "copies the phantom's joined_at to the membership when earlier" do
         earlier = 1.year.ago
         phantom.update!(joined_at: earlier)
@@ -170,8 +249,9 @@ RSpec.describe PhantomPlayer, type: :model do
   describe '#unassign!' do
     let(:crew) { create(:crew) }
     let(:member) { create(:user) }
-    let!(:membership) { create(:crew_membership, crew: crew, user: member, role: :member) }
     let(:phantom) { create(:phantom_player, crew: crew, claimed_by: member) }
+
+    before { create(:crew_membership, crew: crew, user: member, role: :member) }
 
     it 'removes the assignment' do
       phantom.unassign!

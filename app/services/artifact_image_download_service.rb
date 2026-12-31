@@ -55,8 +55,8 @@ class ArtifactImageDownloadService
   def build_image_manifest
     sizes = Granblue::Downloaders::ArtifactDownloader::SIZES
 
-    sizes.each_with_object({}) do |size, manifest|
-      manifest[size] = ["#{@artifact.granblue_id}.jpg"]
+    sizes.index_with do |_size|
+      ["#{@artifact.granblue_id}.jpg"]
     end
   end
 

@@ -3,6 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe CharacterSeries, type: :model do
+  it_behaves_like 'a model with unique order', :character_series
+
   describe 'associations' do
     it { is_expected.to have_many(:character_series_memberships).dependent(:destroy) }
     it { is_expected.to have_many(:characters).through(:character_series_memberships) }
@@ -16,6 +18,10 @@ RSpec.describe CharacterSeries, type: :model do
     it { is_expected.to validate_presence_of(:slug) }
     it { is_expected.to validate_uniqueness_of(:slug) }
     it { is_expected.to validate_numericality_of(:order).only_integer }
+
+    it 'rejects a slug that is not lowercase words joined by hyphens' do
+      expect(build(:character_series, slug: 'summer_2024')).not_to be_valid
+    end
   end
 
   describe 'scopes' do

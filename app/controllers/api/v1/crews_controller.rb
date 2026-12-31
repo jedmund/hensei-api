@@ -48,9 +48,6 @@ module Api
         filter = params[:filter]&.to_sym || :active
 
         case filter
-        when :active
-          members = @crew.active_memberships.includes(user: { active_crew_membership: :crew }).order(role: :desc, created_at: :asc)
-          phantoms = @crew.phantom_players.not_deleted.active.includes(:claimed_by).order(:name)
         when :retired
           members = @crew.crew_memberships.retired.includes(user: { active_crew_membership: :crew }).order(retired_at: :desc)
           phantoms = @crew.phantom_players.not_deleted.retired.includes(:claimed_by).order(:name)
@@ -60,7 +57,7 @@ module Api
         when :all
           members = @crew.crew_memberships.includes(user: { active_crew_membership: :crew }).order(role: :desc, retired: :asc, created_at: :asc)
           phantoms = @crew.phantom_players.not_deleted.includes(:claimed_by).order(:name)
-        else
+        else # :active, and any unknown filter
           members = @crew.active_memberships.includes(user: { active_crew_membership: :crew }).order(role: :desc, created_at: :asc)
           phantoms = @crew.phantom_players.not_deleted.active.includes(:claimed_by).order(:name)
         end
@@ -86,7 +83,8 @@ module Api
       # Params: character_ids[], weapon_ids[], summon_ids[]
       def roster
         members = @crew.active_memberships.includes(:user)
-        user_ids = members.map(&:user_id)
+        # Respect each member's collection privacy; private collections stay empty.
+        user_ids = members.select { |m| m.user.collection_viewable_by?(current_user) }.map(&:user_id)
 
         # Batch-load all collection items for all members at once
         @roster_cache = preload_roster_collections(user_ids)
@@ -116,16 +114,16 @@ module Api
       def shared_parties
         parties = @crew.shared_parties
                        .includes(
-                         :job, { raid: :group },
+                         :job, { raid: :group }, :solomonis_expedition,
                          { characters: :character },
-                         { weapons: :weapon },
-                         { summons: :summon }
+                         { weapons: { weapon: :weapon_series } },
+                         { summons: { summon: :summon_series } }
                        )
                        .order(created_at: :desc)
                        .paginate(page: params[:page], per_page: page_size)
 
         render json: {
-          parties: PartyBlueprint.render_as_hash(parties, view: :list),
+          parties: PartyBlueprint.render_as_hash(parties, view: :list, current_user: current_user),
           meta: pagination_meta(parties)
         }
       end
@@ -141,14 +139,14 @@ module Api
 
       def set_crew
         @crew = if params[:id]
-                  Crew.includes(crew_memberships: { user: { active_crew_membership: :crew } }).find(params[:id])
+                  Crew.includes(crew_memberships: { user: { active_crew_membership: :crew } }).find(params.expect(:id))
                 else
                   current_user&.crew
                 end
       end
 
       def crew_params
-        params.require(:crew).permit(:name, :gamertag, :granblue_crew_id, :description)
+        params.expect(crew: %i[name gamertag granblue_crew_id description])
       end
 
       def require_crew!
@@ -176,17 +174,17 @@ module Api
 
         if char_ids.present?
           CollectionCharacter.includes(:character).where(user_id: user_ids, character_id: char_ids)
-            .each { |item| (cache[:characters][item.user_id] ||= []) << item }
+                             .find_each { |item| (cache[:characters][item.user_id] ||= []) << item }
         end
 
         if weap_ids.present?
           CollectionWeapon.includes(:weapon).where(user_id: user_ids, weapon_id: weap_ids)
-            .each { |item| (cache[:weapons][item.user_id] ||= []) << item }
+                          .find_each { |item| (cache[:weapons][item.user_id] ||= []) << item }
         end
 
         if summ_ids.present?
           CollectionSummon.includes(:summon).where(user_id: user_ids, summon_id: summ_ids)
-            .each { |item| (cache[:summons][item.user_id] ||= []) << item }
+                          .find_each { |item| (cache[:summons][item.user_id] ||= []) << item }
         end
 
         cache

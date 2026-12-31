@@ -17,15 +17,15 @@ RSpec.describe Skill, type: :model do
       weapon_skill = create(:skill, :weapon, name_en: 'Weapon Skill')
       character_skill = create(:skill, :character, name_en: 'Character Skill')
 
-      expect(Skill.weapon).to include(weapon_skill)
-      expect(Skill.weapon).not_to include(character_skill)
-      expect(Skill.character).to include(character_skill)
-      expect(Skill.character).not_to include(weapon_skill)
+      expect(described_class.weapon).to include(weapon_skill)
+      expect(described_class.weapon).not_to include(character_skill)
+      expect(described_class.character).to include(character_skill)
+      expect(described_class.character).not_to include(weapon_skill)
     end
   end
 
   describe 'associations' do
-    it { is_expected.to have_many(:weapon_skill_versions).dependent(:destroy) }
+    it { is_expected.to have_many(:weapon_skill_versions).dependent(:restrict_with_error) }
   end
 
   describe 'validations' do

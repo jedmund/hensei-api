@@ -3,8 +3,14 @@
 module Api
   module V1
     class RaidsController < Api::V1::ApiController
+      include ImageDownloadOptions
+
+      # What create and update accept; the admin schema publishes it.
+      PERMITTED = %i[name_en name_jp short_name_en short_name_jp level element slug group_id enemy_id summon_id
+                     quest_id extra player_count released_at].freeze
+
       before_action :set_raid, only: %i[show update destroy download_image download_images download_status]
-      before_action :ensure_editor_role, only: %i[create update destroy download_image download_images]
+      before_action :ensure_editor_role, only: %i[create update destroy download_image download_images download_status]
 
       # GET /raids
       def index
@@ -46,11 +52,11 @@ module Api
 
       # DELETE /raids/:id
       def destroy
-        if Party.where(raid_id: @raid.id).exists?
+        if Party.exists?(raid_id: @raid.id)
           render json: ErrorBlueprint.render(nil, error: {
-            message: 'Cannot delete raid with associated parties',
-            code: 'has_dependencies'
-          }), status: :unprocessable_entity
+                                               message: 'Cannot delete raid with associated parties',
+                                               code: 'has_dependencies'
+                                             }), status: :unprocessable_content
         else
           @raid.destroy!
           head :no_content
@@ -60,23 +66,18 @@ module Api
       # POST /raids/:id/download_image
       # Synchronously downloads a single image for a raid
       def download_image
-        size = params[:size]
+        size = validated_download_size(params[:size], Granblue::Downloaders::RaidDownloader::SIZES)
+        return unless size
+
         force = params[:force] == true
 
-        valid_sizes = Granblue::Downloaders::RaidDownloader::SIZES
-        unless valid_sizes.include?(size)
-          return render json: { error: "Invalid size. Must be one of: #{valid_sizes.join(', ')}" }, status: :unprocessable_entity
-        end
-
         # Check if the required ID exists
-        if size == 'icon' && @raid.enemy_id.blank?
-          return render json: { error: 'Raid has no enemy_id configured' }, status: :unprocessable_entity
-        end
+        return render json: { error: 'Raid has no enemy_id configured' }, status: :unprocessable_content if size == 'icon' && @raid.enemy_id.blank?
         if size == 'thumbnail' && @raid.summon_id.blank?
-          return render json: { error: 'Raid has no summon_id configured' }, status: :unprocessable_entity
+          return render json: { error: 'Raid has no summon_id configured' }, status: :unprocessable_content
         end
         if %w[lobby background].include?(size) && @raid.quest_id.blank?
-          return render json: { error: 'Raid has no quest_id configured' }, status: :unprocessable_entity
+          return render json: { error: 'Raid has no quest_id configured' }, status: :unprocessable_content
         end
 
         begin
@@ -105,10 +106,14 @@ module Api
       # POST /raids/:id/download_images
       # Triggers async image download for a raid
       def download_images
+        size = validated_download_size(params.dig(:options, :size) || 'all',
+                                       Granblue::Downloaders::RaidDownloader::SIZES, allow_all: true)
+        return unless size
+
         DownloadRaidImagesJob.perform_later(
           @raid.id,
           force: params.dig(:options, :force) == true,
-          size: params.dig(:options, :size) || 'all'
+          size: size
         )
 
         DownloadRaidImagesJob.update_status(
@@ -154,7 +159,7 @@ module Api
       end
 
       def raid_params
-        params.require(:raid).permit(:name_en, :name_jp, :level, :element, :slug, :group_id, :enemy_id, :summon_id, :quest_id, :extra, :player_count)
+        params.expect(raid: [*PERMITTED])
       end
 
       def apply_filters(scope)

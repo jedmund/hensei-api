@@ -10,7 +10,7 @@ RSpec.describe ArtifactImportService, type: :service do
     Artifact.find_by(granblue_id: '301070101') ||
       create(:artifact, granblue_id: '301070101', name_en: 'Ominous Bangle', proficiency: :melee)
   end
-  let(:standard_artifact_2) do
+  let(:standard_artifact2) do
     Artifact.find_by(granblue_id: '301090101') ||
       create(:artifact, granblue_id: '301090101', name_en: 'Ominous Whistle', proficiency: :gun)
   end
@@ -23,7 +23,7 @@ RSpec.describe ArtifactImportService, type: :service do
   before do
     # Create artifacts
     standard_artifact
-    standard_artifact_2
+    standard_artifact2
     quirk_artifact
 
     # Group I skills
@@ -38,7 +38,8 @@ RSpec.describe ArtifactImportService, type: :service do
     ArtifactSkill.find_by(skill_group: 2, modifier: 2) ||
       create(:artifact_skill, :group_ii, modifier: 2, name_en: 'Skill DMG Cap', name_jp: 'アビダメ上限', base_values: [8.8, 9.6, 10.4, 11.2, 12.0])
     ArtifactSkill.find_by(skill_group: 2, modifier: 8) ||
-      create(:artifact_skill, :group_ii, modifier: 8, name_en: 'C.A. DMG cap boost tradeoff', name_jp: '奥義ダメ上限UP', base_values: [13.2, 14.4, 15.6, 16.8, 18.0])
+      create(:artifact_skill, :group_ii, modifier: 8, name_en: 'C.A. DMG cap boost tradeoff', name_jp: '奥義ダメ上限UP',
+                                         base_values: [13.2, 14.4, 15.6, 16.8, 18.0])
 
     # Group III skills
     ArtifactSkill.find_by(skill_group: 3, modifier: 5) ||
@@ -81,6 +82,15 @@ RSpec.describe ArtifactImportService, type: :service do
         expect(result.success?).to be true
         expect(result.created.size).to eq(1)
         expect(result.errors).to be_empty
+      end
+
+      it 'does not store the game payload' do
+        result = described_class.new(user, game_data).import
+
+        stored = CollectionArtifact.connection.select_value(
+          "SELECT raw_data FROM collection_artifacts WHERE id = #{CollectionArtifact.connection.quote(result.created.first.id)}"
+        )
+        expect(stored).to be_nil
       end
 
       it 'sets the correct game_id' do
@@ -460,6 +470,40 @@ RSpec.describe ArtifactImportService, type: :service do
       result = service.import
 
       expect(result.created.first.skill1['quality']).to eq(5)
+    end
+  end
+
+  describe 'result entries' do
+    # Errors go back to the extension verbatim, so their keys are part of the API.
+    let(:artifact) { create(:artifact) }
+    let(:item) { { 'artifact_id' => artifact.granblue_id.to_i, 'id' => 81, 'level' => '5', 'attribute' => '2' } }
+
+    it 'records skips by game id' do
+      create(:collection_artifact, user: user, artifact: artifact, game_id: '81')
+
+      result = described_class.new(user, { 'list' => [item] }).import
+
+      expect(result.skipped).to eq([{ game_id: 81, reason: 'Already exists' }])
+    end
+
+    it 'records a failed save with the payload artifact_id' do
+      result = described_class.new(user, { 'list' => [item.merge('level' => '9')] }).import
+
+      expect(result.errors).to eq([{ game_id: 81, artifact_id: artifact.granblue_id.to_i,
+                                     error: 'Level is not included in the list' }])
+    end
+
+    it 'records an exception with the item index' do
+      allow(ArtifactSkill).to receive(:find_by_game_name).and_raise(StandardError, 'boom')
+      result = described_class.new(user, { 'list' => [item.merge('skill1_info' => { 'name' => 'HP' })] }).import
+
+      expect(result.errors).to eq([{ index: 0, game_id: 81, error: 'boom' }])
+    end
+
+    it 'answers an empty list with a single message' do
+      result = described_class.new(user, { 'list' => [] }).import
+
+      expect(result.errors).to eq(['No artifact items found in data'])
     end
   end
 end

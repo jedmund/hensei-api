@@ -3,7 +3,10 @@
 module Api
   module V1
     class ArtifactsController < Api::V1::ApiController
+      include ImageDownloadOptions
+
       before_action :set_artifact, only: %i[show download_image download_images download_status]
+      before_action :ensure_editor_role, only: %i[download_image download_images download_status]
 
       # GET /artifacts
       def index
@@ -26,11 +29,9 @@ module Api
       # @param force [Boolean] Optional - Force re-download even if exists
       def download_image
         size = params[:size]
-        force = params[:force] == true || params[:force] == 'true'
+        force = [true, 'true'].include?(params[:force])
 
-        unless %w[square wide].include?(size)
-          return render json: { error: "Invalid size. Must be 'square' or 'wide'" }, status: :bad_request
-        end
+        return render json: { error: "Invalid size. Must be 'square' or 'wide'" }, status: :bad_request unless %w[square wide].include?(size)
 
         service = ArtifactImageDownloadService.new(@artifact, force: force, size: size, storage: :s3)
         result = service.download
@@ -38,7 +39,7 @@ module Api
         if result.success?
           render json: { success: true, images: result.images }
         else
-          render json: { success: false, error: result.error }, status: :unprocessable_entity
+          render json: { success: false, error: result.error }, status: :unprocessable_content
         end
       end
 
@@ -49,8 +50,10 @@ module Api
       # @param options.size [String] Optional - 'square', 'wide', or 'all' (default)
       def download_images
         options = params[:options] || {}
-        force = options[:force] == true || options[:force] == 'true'
-        size = options[:size] || 'all'
+        force = [true, 'true'].include?(options[:force])
+        size = validated_download_size(options[:size] || 'all',
+                                       Granblue::Downloaders::ArtifactDownloader::SIZES, allow_all: true)
+        return unless size
 
         DownloadArtifactImagesJob.perform_later(@artifact.id, force: force, size: size)
 
@@ -71,11 +74,10 @@ module Api
       private
 
       def set_artifact
-        @artifact = Artifact.find(params[:id])
+        @artifact = Artifact.find(params.expect(:id))
       rescue ActiveRecord::RecordNotFound
         render_not_found_response('artifact')
       end
-
     end
   end
 end

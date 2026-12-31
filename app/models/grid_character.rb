@@ -20,7 +20,7 @@ class GridCharacter < ApplicationRecord
   ROLE_CAP = 3
 
   # Associations
-  belongs_to :character, foreign_key: :character_id, primary_key: :id
+  belongs_to :character, primary_key: :id
   belongs_to :awakening, optional: true
   belongs_to :party,
              inverse_of: :characters
@@ -43,17 +43,20 @@ class GridCharacter < ApplicationRecord
   ].freeze
 
   # Validations
-  validates_presence_of :party
+  validates :party, presence: true # rubocop:disable Rails/RedundantPresenceValidationOnBelongsTo -- keeps the "can't be blank" message
 
   # Validate that uncap_level is present and numeric, transcendence_step is optional but must be numeric if present.
   validates :uncap_level, presence: true, numericality: { only_integer: true }
+  validates :description, rich_text_description: true, if: :description_changed?
   validates :transcendence_step, numericality: { only_integer: true }, allow_nil: true
-  
+
   validate :validate_awakening_level, on: :update, unless: :is_substitute?
   validate :transcendence, unless: :is_substitute?
   validate :validate_over_mastery_values, on: :update, unless: :is_substitute?
   validate :validate_aetherial_mastery_value, on: :update, unless: :is_substitute?
   validate :roles_within_cap
+  validate :within_solomonis_character_limit, on: :create, unless: :is_substitute?
+  validate :validate_brought_by_blessing
   validate :validate_full_auto_skills
 
   # Virtual attributes
@@ -75,11 +78,13 @@ class GridCharacter < ApplicationRecord
     # on (grid_type, grid_id, position).
     exclude_association :substitutions
     exclude_association :substitute_of
-    set ring1: { modifier: nil, strength: nil }
-    set ring2: { modifier: nil, strength: nil }
-    set ring3: { modifier: nil, strength: nil }
-    set ring4: { modifier: nil, strength: nil }
-    set earring: { modifier: nil, strength: nil }
+    # Amoeba's `set` stringifies its value (`to_s`), which would store a Ruby
+    # hash inspect string in the jsonb columns. Assign real hashes instead.
+    customize(lambda { |_original, copy|
+      %i[ring1 ring2 ring3 ring4 earring].each do |column|
+        copy[column] = { 'modifier' => nil, 'strength' => nil }
+      end
+    })
     set perpetuity: false
     nullify :description
   end
@@ -91,6 +96,7 @@ class GridCharacter < ApplicationRecord
   # Hooks
   before_validation :apply_new_rings, if: -> { new_rings.present? }
   before_validation :apply_new_awakening, if: -> { new_awakening.present? }
+  before_validation :clamp_transcendence_step
   before_save :add_awakening, unless: :is_substitute?
 
   after_create :increment_party_counter, unless: :is_substitute?
@@ -119,9 +125,26 @@ class GridCharacter < ApplicationRecord
   # @return [void]
   def transcendence
     return if transcendence_step.nil?
-    errors.add(:transcendence_step, 'character has no transcendence') if transcendence_step.positive? && !character.transcendence
-    errors.add(:transcendence_step, 'transcendence step too high') if transcendence_step > 5 && character.transcendence
-    errors.add(:transcendence_step, 'transcendence step too low') if transcendence_step.negative? && character.transcendence
+
+    errors.add(:transcendence_step, 'transcendence step too low') if transcendence_step.negative?
+  end
+
+  ##
+  # Sets an uncap from a request as sent; validation and
+  # clamp_transcendence_step keep it within the character's range.
+  #
+  # @param uncap_level [Integer, String, nil]
+  # @param transcendence_step [Integer, String, nil]
+  # @return [void]
+  def apply_uncap(uncap_level:, transcendence_step:)
+    self.uncap_level = uncap_level
+    self.transcendence_step = transcendence_step.to_i
+  end
+
+  def clamp_transcendence_step
+    return if transcendence_step.nil? || transcendence_step.negative? || character.nil?
+
+    self.transcendence_step = [transcendence_step, character.max_transcendence_stage].min
   end
 
   ##
@@ -164,17 +187,25 @@ class GridCharacter < ApplicationRecord
   ##
   # Validates individual over mastery values for each ring (ring1 to ring4).
   #
-  # Iterates over each ring and, if a modifier is present, uses a helper to verify that the associated strength
-  # is within the permitted range based on over mastery rules.
+  # For each ring with a modifier, checks that the strength is one of the allowed
+  # values for that modifier. Rings that aren't hashes get an error rather than
+  # raising, so a malformed row can't turn every update into a 500.
   #
   # @return [void]
   def validate_individual_over_mastery_values
-    # Iterate over rings 1-4 and check each ring’s value.
     [ring1, ring2, ring3, ring4].each_with_index do |ring, index|
-      next if ring['modifier'].nil?
-      modifier = over_mastery_modifiers[ring['modifier']]
-      # Use a helper to add errors if the value is out-of-range.
-      check_value({ "ring#{index}": { ring[modifier] => ring['strength'] } }, 'over_mastery')
+      column = :"ring#{index + 1}"
+
+      unless ring.is_a?(Hash)
+        errors.add(column, 'is malformed')
+        next
+      end
+      next if ring['modifier'].blank?
+
+      name = over_mastery_modifiers[ring['modifier'].to_i]
+      allowed = name && over_mastery_values[name.to_sym]
+      strength = Float(ring['strength'], exception: false)
+      errors.add(column, 'invalid value') unless allowed&.include?(strength)
     end
   end
 
@@ -187,17 +218,19 @@ class GridCharacter < ApplicationRecord
   #
   # @return [void]
   def validate_over_mastery_attack_matches_hp
+    return unless ring1.is_a?(Hash) && ring2.is_a?(Hash)
+
     # Convert ring1 and ring2 to use indifferent access so that keys (symbols or strings)
     # can be accessed uniformly.
     r1 = ring1.with_indifferent_access
     r2 = ring2.with_indifferent_access
     # Only check if either ring has a modifier set.
-    if r1[:modifier].present? || r2[:modifier].present?
-      # Ensure that ring2's strength equals exactly half of ring1's strength.
-      unless r2[:strength].to_f == (r1[:strength].to_f / 2)
-        errors.add(:over_mastery, 'over mastery attack and hp values do not match')
-      end
-    end
+    return unless r1[:modifier].present? || r2[:modifier].present?
+
+    # Ensure that ring2's strength equals half of ring1's strength.
+    return if ((r2[:strength].to_f * 2) - r1[:strength].to_f).abs < Float::EPSILON
+
+    errors.add(:over_mastery, 'over mastery attack and hp values do not match')
   end
 
   ##
@@ -208,21 +241,17 @@ class GridCharacter < ApplicationRecord
   #
   # @return [void]
   def validate_aetherial_mastery_value
+    unless earring.is_a?(Hash)
+      errors.add(:earring, 'is malformed')
+      return
+    end
     return if earring['modifier'].nil?
 
     return unless earring['modifier'].to_i.positive?
 
     modifier = aetherial_mastery_modifiers[earring['modifier'].to_i].to_sym
-    check_value({ "earring": { modifier => earring['strength'] } },
+    check_value({ earring: { modifier => earring['strength'] } },
                 'aetherial_mastery')
-  end
-
-  ##
-  # Returns the blueprint for rendering the grid character.
-  #
-  # @return [GridCharacterBlueprint] the blueprint class used for grid character representation.
-  def blueprint
-    GridCharacterBlueprint
   end
 
   # Maps the camelCase keys emitted by #out_of_sync_fields to the underlying
@@ -254,7 +283,7 @@ class GridCharacter < ApplicationRecord
   # @param fields [Array<String>, nil] optional list of camelCase keys to sync
   # @return [Boolean] true if sync was performed, false if no collection link
   def sync_from_collection!(fields: nil)
-    return false unless collection_character.present?
+    return false if collection_character.blank?
 
     columns = sync_columns_for(fields)
     return true if columns.empty?
@@ -271,7 +300,7 @@ class GridCharacter < ApplicationRecord
   # @param fields [Array<String>, nil] optional list of camelCase keys to sync
   # @return [Boolean] true if sync was performed, false if no collection link
   def sync_to_collection!(fields: nil)
-    return false unless collection_character.present?
+    return false if collection_character.blank?
 
     columns = sync_columns_for(fields)
     return true if columns.empty?
@@ -294,7 +323,7 @@ class GridCharacter < ApplicationRecord
   # mark exactly the sections/rows that drifted. Ring drift uses dotted keys
   # (overMastery.0..3) so the corresponding ring rows can highlight individually.
   def out_of_sync_fields
-    return [] unless collection_character.present?
+    return [] if collection_character.blank?
 
     fields = []
     fields << 'uncapLevel' if uncap_level != collection_character.uncap_level
@@ -318,12 +347,46 @@ class GridCharacter < ApplicationRecord
     fields.flat_map { |key| SYNC_FIELD_MAP[key] || [] }.uniq
   end
 
+  # Hand-rolled counter cache: one SQL increment, no Party callbacks.
+  # rubocop:disable Rails/SkipsModelValidations
   def increment_party_counter
     Party.increment_counter(:characters_count, party_id)
   end
 
   def decrement_party_counter
     Party.decrement_counter(:characters_count, party_id)
+  end
+  # rubocop:enable Rails/SkipsModelValidations
+
+  # Evoking Solomonis parties hold the route Evoker and up to 4 allies. Whether
+  # the route Evoker is actually in the grid is a completeness check, not
+  # validated.
+  def within_solomonis_character_limit
+    limit = party&.solomonis_character_limit
+    return if limit.nil?
+
+    others = party.characters.reject do |gc|
+      gc.equal?(self) || (id && gc.id == id) || gc.marked_for_destruction?
+    end
+    return if others.size < limit
+
+    errors.add(:base, "This Evoking Solomonis party can hold at most #{limit} characters")
+  end
+
+  # The ally chosen with The Hanged Man: at most one per party, only when The
+  # Hanged Man is equipped.
+  def validate_brought_by_blessing
+    return unless brought_by_blessing?
+
+    if is_substitute? || !party&.solomonis_blessing?(ArcarumBlessing::HANGED_MAN)
+      errors.add(:brought_by_blessing, 'needs The Hanged Man')
+      return
+    end
+
+    taken = GridCharacter.where(party_id: party_id, brought_by_blessing: true, is_substitute: false)
+    taken = taken.where.not(id: id) if id
+    in_memory = party.characters.any? { |gc| !gc.equal?(self) && gc.new_record? && gc.brought_by_blessing? }
+    errors.add(:brought_by_blessing, 'can only be set on one character') if taken.exists? || in_memory
   end
 
   def roles_within_cap
@@ -332,10 +395,12 @@ class GridCharacter < ApplicationRecord
     errors.add(:roles, "may have at most #{ROLE_CAP}")
   end
 
-  # full_auto_skills maps an ability slot ("1".."4") to whether it is used in
+  # full_auto_skills maps an ability slot ("0".."3") to whether it is used in
   # Full Auto. Reject unknown slots or non-boolean values.
-  FULL_AUTO_SLOTS = %w[1 2 3 4].freeze
+  FULL_AUTO_SLOTS = %w[0 1 2 3].freeze
+  private_constant :FULL_AUTO_SLOTS
   FULL_AUTO_VALUES = [true, false].freeze
+  private_constant :FULL_AUTO_VALUES
 
   def validate_full_auto_skills
     return if full_auto_skills.blank?
@@ -399,26 +464,22 @@ class GridCharacter < ApplicationRecord
   # Checks that a given property value falls within the allowed range based on the specified mastery type.
   #
   # The +property+ parameter is expected to be a hash in the following format:
-  #   { ring1: { atk: 300 } }
+  #   { earring: { da: 15 } }
   #
-  # Depending on the +type+, it validates against either over mastery or aetherial mastery values.
+  # Only aetherial mastery is checked here; over mastery rings are validated in
+  # #validate_individual_over_mastery_values.
   # Adds an error to the record if the value is not within the permitted range.
   #
   # @param property [Hash] the property hash containing the attribute and its value.
-  # @param type [String] the type of mastery validation to perform ('over_mastery' or 'aetherial_mastery').
+  # @param type [String] the type of mastery validation to perform ('aetherial_mastery').
   # @return [void]
   def check_value(property, type)
-    # Input format
-    # { ring1: { atk: 300 } }
-
     key = property.keys.first
     modifier = property[key].keys.first
 
     return if modifier.nil?
 
     case type
-    when 'over_mastery'
-      errors.add(key, 'invalid value') unless over_mastery_values.include?(key['strength'])
     when 'aetherial_mastery'
       errors.add(key, 'value too low') if aetherial_mastery_values[modifier][:min] > self[key]['strength']
       errors.add(key, 'value too high') if aetherial_mastery_values[modifier][:max] < self[key]['strength']

@@ -3,410 +3,195 @@
 module Api
   module V1
     ##
-    # ImportController is responsible for importing game data (e.g. deck data)
-    # and creating a new Party along with associated records (job, characters, weapons, summons, etc.).
+    # Imports game data the browser extension captures.
     #
-    # The controller expects a JSON payload whose top-level key is "import". If not wrapped,
-    # the controller will wrap the raw data automatically.
+    # - POST /import creates a party from a game deck (DeckImport), or from an
+    #   Evoking Solomonis report or deck when the body has a kind.
+    # - POST /import/{weapons,summons,characters} store a detail payload on its
+    #   catalog row (GameDataImport); editors only.
     #
-    # @example Valid payload structure
-    #   {
-    #     "import": {
-    #       "deck": { "name": "My Party", ... },
-    #       "pc": { "job": { "master": { "name": "Warrior" } }, ... }
-    #     }
-    #   }
+    # The services do the work; this controller checks the body, signs in and
+    # renders.
+    #
+    # @example Deck import body
+    #   { "import": { "deck": { "pc": { ... }, "npc": { ... } } }, "raid_id": "...", "visibility": 2 }
     class ImportController < Api::V1::ApiController
-      ELEMENT_MAPPING = {
-        0 => nil,
-        1 => 2, # Fire -> Fire
-        2 => 3, # Water -> Water
-        3 => 4, # Earth -> Earth
-        4 => 1, # Wind -> Wind
-        5 => 6, # Light -> Light
-        6 => 5  # Dark -> Dark
-      }.freeze
-
-      # GBF series_id to CharacterSeries slug mapping
-      GBF_SERIES_TO_SLUG = {
-        1 => 'summer',
-        2 => 'yukata',
-        3 => 'valentine',
-        4 => 'halloween',
-        5 => 'holiday',
-        6 => 'zodiac',
-        7 => 'grand',
-        8 => 'fantasy',
-        9 => 'collab',
-        10 => 'eternal',
-        11 => 'evoker',
-        12 => 'saint',
-        13 => 'formal'
-      }.freeze
-
-      # GBF series_id to WeaponSeries slug mapping
-      GBF_WEAPON_SERIES_TO_SLUG = {
-        1 => 'seraphic',
-        2 => 'grand',
-        3 => 'dark-opus',
-        4 => 'revenant',
-        5 => 'primal',
-        6 => 'beast',
-        7 => 'regalia',
-        8 => 'omega',
-        9 => 'olden-primal',
-        10 => 'hollowsky',
-        11 => 'xeno',
-        12 => 'rose',
-        13 => 'ultima',
-        14 => 'bahamut',
-        15 => 'epic',
-        16 => 'cosmos',
-        17 => 'superlative',
-        18 => 'vintage',
-        19 => 'class-champion',
-        20 => 'replica',
-        21 => 'relic',
-        22 => 'rusted',
-        23 => 'sephira',
-        24 => 'vyrmament',
-        25 => 'upgrader',
-        26 => 'astral',
-        27 => 'draconic',
-        28 => 'eternal-splendor',
-        29 => 'ancestral',
-        30 => 'new-world-foundation',
-        31 => 'ennead',
-        32 => 'militis',
-        33 => 'malice',
-        34 => 'menace',
-        35 => 'illustrious',
-        36 => 'proven',
-        37 => 'revans',
-        38 => 'world',
-        39 => 'exo',
-        40 => 'draconic-providence',
-        41 => 'celestial',
-        42 => 'omega-rebirth',
-        43 => 'collab',
-        44 => 'destroyer'
-      }.freeze
-
-      # GBF series_id to SummonSeries slug mapping
-      GBF_SUMMON_SERIES_TO_SLUG = {
-        1 => 'providence',
-        2 => 'genesis',
-        3 => 'magna',
-        4 => 'optimus',
-        5 => 'demi-optimus',
-        6 => 'archangel',
-        7 => 'arcarum',
-        8 => 'epic',
-        9 => 'carbuncle',
-        10 => 'dynamis',
-        12 => 'cryptid',
-        13 => 'six-dragons',
-        14 => 'summer',
-        15 => 'yukata',
-        16 => 'holiday',
-        17 => 'collab',
-        18 => 'bellum',
-        19 => 'crest',
-        20 => 'robur'
-      }.freeze
+      # POST /import `kind` values. Without a kind the body is a game deck.
+      SOLOMONIS_RUN = 'solomonis_run'
+      SOLOMONIS_PARTY = 'solomonis_party'
+      # Cap on POST /import bodies, checked before parsing. A game deck is
+      # around 100 KB; a Solomonis report with up to 300 guidebook entries and
+      # an optional party deck stays well under it too.
+      MAX_BODY_BYTES = 1.megabyte
 
       before_action :ensure_editor_role, only: %i[weapons summons characters]
 
       ##
-      # Processes an import request.
+      # Creates a party from the body: a game deck, or a Solomonis capture by kind.
       #
-      # It reads and parses the raw JSON, wraps the data under the "import" key if necessary,
-      # transforms the deck data using BaseDeckTransformer, validates that the transformed data
-      # contains required fields, and then creates a new Party record (and its associated objects)
-      # inside a transaction.
-      #
-      # @return [void] Renders JSON response with a party shortcode or an error message.
+      # @return [void] renders the party's shortcode and id, or an error
       def create
         Rails.logger.info '[IMPORT] Checking input...'
 
+        return render json: { error: 'payload_too_large' }, status: :content_too_large if request.raw_post.bytesize > MAX_BODY_BYTES
+
         body = parse_request_body
         return unless body
+        return import_by_kind(body) if body.key?('kind')
 
-        raw_params = body['import']
-        unless raw_params.is_a?(Hash)
-          Rails.logger.error "[IMPORT] 'import' key is missing or not a hash."
-          return render json: { error: 'Invalid JSON data' }, status: :unprocessable_content
-        end
-
-        unless raw_params['deck'].is_a?(Hash) &&
-               raw_params['deck'].key?('pc') &&
-               raw_params['deck'].key?('npc')
-          Rails.logger.error '[IMPORT] Deck data incomplete or missing.'
-          return render json: { error: 'Invalid deck data' }, status: :unprocessable_content
-        end
-
-        Rails.logger.info '[IMPORT] Starting import...'
-
-        return if performed? # Rendered an error response already
-
-        party = nil
-        ActiveRecord::Base.transaction do
-          party = Party.create!(
-            user: current_user,
-            visibility: resolve_import_visibility(body),
-            name: body['name'].presence,
-            last_updated: Time.current
-          )
-          deck_data = raw_params
-          process_data(party, deck_data)
-
-          # Apply raid - explicit selection takes priority over auto-detect
-          if body['raid_id'].present?
-            assign_raid(party, body['raid_id'])
-          else
-            detect_raid_type(party, deck_data)
-          end
-
-          assign_playlists(party, body['playlist_ids']) if body['playlist_ids'].present?
-        end
-
-        render json: { shortcode: party.shortcode, party_id: party.id }, status: :created
+        import_deck(body)
+      rescue ActiveRecord::RecordInvalid => e
+        Rails.logger.error "[IMPORT] Import failed: #{e.class}: #{e.message}"
+        report_unexpected_exception(e, phase: 'import_create')
+        render json: { error: 'invalid_data', details: e.record.errors.full_messages },
+               status: :unprocessable_content
       rescue StandardError => e
         Rails.logger.error "[IMPORT] Import failed: #{e.class}: #{e.message}"
         Rails.logger.error e.backtrace&.first(10)&.join("\n")
+        report_unexpected_exception(e, phase: 'import_create')
         render json: { error: 'Import failed due to an unexpected error. Please try again.' }, status: :unprocessable_content
       end
 
+      # Stores a weapon detail payload.
       def weapons
-        Rails.logger.info '[IMPORT] Checking weapon gamedata input...'
-
-        body = parse_request_body
-        return unless body
-
-        weapon = Weapon.find_by(granblue_id: body['id'])
-        unless weapon
-          Rails.logger.error "[IMPORT] Weapon not found with ID: #{body['id']}"
-          return render json: { error: 'Weapon not found' }, status: :not_found
-        end
-
-        lang = params[:lang]
-        unless %w[en jp].include?(lang)
-          Rails.logger.error "[IMPORT] Invalid language: #{lang}"
-          return render json: { error: 'Invalid language' }, status: :unprocessable_content
-        end
-
-        begin
-          weapon.update!(
-            "game_raw_#{lang}" => body.to_json
-          )
-
-          # Parse series_id and assign WeaponSeries
-          series_id = body['series_id'] || body.dig('master', 'series_id')
-          if series_id
-            slug = GBF_WEAPON_SERIES_TO_SLUG[series_id.to_i]
-            if slug
-              series_record = WeaponSeries.find_by(slug: slug)
-              if series_record && weapon.weapon_series != series_record
-                weapon.update!(weapon_series: series_record)
-                Rails.logger.info "[IMPORT] Set series '#{slug}' for weapon #{weapon.granblue_id}"
-              end
-            end
-          end
-
-          render json: { message: 'Weapon gamedata updated successfully' }, status: :ok
-        rescue StandardError => e
-          Rails.logger.error "[IMPORT] Failed to update weapon gamedata: #{e.message}"
-          render json: { error: e.message }, status: :unprocessable_content
-        end
+        import_game_data(:weapon)
       end
 
+      # Stores a summon detail payload.
       def summons
-        Rails.logger.info '[IMPORT] Checking summon gamedata input...'
-
-        body = parse_request_body
-        return unless body
-
-        summon = Summon.find_by(granblue_id: body['id'])
-        unless summon
-          Rails.logger.error "[IMPORT] Summon not found with ID: #{body['id']}"
-          return render json: { error: 'Summon not found' }, status: :not_found
-        end
-
-        lang = params[:lang]
-        unless %w[en jp].include?(lang)
-          Rails.logger.error "[IMPORT] Invalid language: #{lang}"
-          return render json: { error: 'Invalid language' }, status: :unprocessable_content
-        end
-
-        begin
-          summon.update!(
-            "game_raw_#{lang}" => body.to_json
-          )
-
-          # Parse series_id and assign SummonSeries
-          series_id = body['series_id'] || body.dig('master', 'series_id')
-          if series_id
-            slug = GBF_SUMMON_SERIES_TO_SLUG[series_id.to_i]
-            if slug
-              series_record = SummonSeries.find_by(slug: slug)
-              if series_record && summon.summon_series != series_record
-                summon.update!(summon_series: series_record)
-                Rails.logger.info "[IMPORT] Set series '#{slug}' for summon #{summon.granblue_id}"
-              end
-            end
-          end
-
-          render json: { message: 'Summon gamedata updated successfully' }, status: :ok
-        rescue StandardError => e
-          Rails.logger.error "[IMPORT] Failed to update summon gamedata: #{e.message}"
-          render json: { error: e.message }, status: :unprocessable_content
-        end
+        import_game_data(:summon)
       end
 
-      ##
-      # Updates character gamedata from JSON blob.
-      #
-      # @return [void] Renders JSON response with success or error message.
+      # Stores a character detail payload, on the style row for a style shift.
       def characters
-        Rails.logger.info '[IMPORT] Checking character gamedata input...'
-
-        body = parse_request_body
-        return unless body
-
-        character = Character.find_by(granblue_id: body['id'])
-        unless character
-          Rails.logger.error "[IMPORT] Character not found with ID: #{body['id']}"
-          return render json: { error: 'Character not found' }, status: :not_found
-        end
-
-        lang = params[:lang]
-        unless %w[en jp].include?(lang)
-          Rails.logger.error "[IMPORT] Invalid language: #{lang}"
-          return render json: { error: 'Invalid language' }, status: :unprocessable_content
-        end
-
-        begin
-          character.update!(
-            "game_raw_#{lang}" => body.to_json
-          )
-
-          # Parse series_id and create CharacterSeriesMembership
-          series_id = body['series_id'] || body.dig('master', 'series_id')
-          if series_id
-            slug = GBF_SERIES_TO_SLUG[series_id.to_i]
-            if slug
-              series_record = CharacterSeries.find_by(slug: slug)
-              if series_record && !character.character_series_records.include?(series_record)
-                character.character_series_memberships.create!(character_series: series_record)
-                Rails.logger.info "[IMPORT] Added series '#{slug}' to character #{character.granblue_id}"
-              end
-            end
-          end
-
-          render json: { message: 'Character gamedata updated successfully' }, status: :ok
-        rescue StandardError => e
-          Rails.logger.error "[IMPORT] Failed to update character gamedata: #{e.message}"
-          render json: { error: e.message }, status: :unprocessable_content
-        end
+        import_game_data(:character)
       end
 
       private
 
-      def resolve_import_visibility(body)
-        vis = body['visibility'].to_i
-        [1, 2, 3].include?(vis) ? vis : current_user.default_import_visibility
+      def import_deck(body)
+        error = DeckImport.payload_error(body)
+        return render json: { error: error }, status: :unprocessable_content if error
+
+        party, warnings = DeckImport.new(current_user, body).call
+        render json: { shortcode: party.shortcode, party_id: party.id, warnings: warnings }, status: :created
       end
 
-      ##
-      # Reads and parses the raw JSON request body.
-      #
-      # @return [Hash] Parsed JSON data.
-      # @raise [JSON::ParserError] If the JSON is invalid.
-      def parse_request_body
-        raw_body = request.raw_post
-        JSON.parse(raw_body)
-      rescue JSON::ParserError => e
-        Rails.logger.error "[IMPORT] Invalid JSON: #{e.message}"
-        render json: { error: 'Invalid JSON data' }, status: :bad_request and return
+      def import_game_data(kind)
+        Rails.logger.info "[IMPORT] Checking #{kind} gamedata input..."
+
+        body = parse_request_body
+        return unless body
+
+        GameDataImport.new(kind, body, lang: params[:lang]).call
+        render json: { message: "#{kind.to_s.capitalize} gamedata updated successfully" }, status: :ok
+      rescue GameDataImport::Rejected => e
+        render json: { error: e.message }, status: e.status
+      rescue GameDataImport::StoreFailed => e
+        report_unexpected_exception(e.cause, phase: 'gamedata_update')
+        render json: { error: 'Could not store the game data' }, status: :unprocessable_content
       end
 
-      ##
-      # Ensures that the provided data is wrapped under an "import" key.
-      #
-      # @param data [Hash] The parsed JSON data.
-      # @return [Hash] Data wrapped under the "import" key.
-      def wrap_import_data(data)
-        data.key?('import') ? data : { 'import' => data }
-      end
-
-      ##
-      # Processes the deck data using processors.
-      #
-      # @param party [Party] The party to insert data into
-      # @param data [Hash] The wrapped data.
-      # @return [Hash] The transformed deck data.
-      def process_data(party, data)
-        Rails.logger.info '[IMPORT] Transforming deck data'
-
-        Processors::JobProcessor.new(party, data).process
-        Processors::CharacterProcessor.new(party, data).process
-        Processors::SummonProcessor.new(party, data).process
-        Processors::WeaponProcessor.new(party, data).process
-        Processors::BulletProcessor.new(party, data).process
-      end
-
-      ##
-      # Assigns an explicitly selected raid to the party.
-      #
-      # @param party [Party] the party record.
-      # @param raid_identifier [String] the raid UUID or slug from the request body.
-      # @return [void]
-      def assign_raid(party, raid_identifier)
-        raid = Raid.find_by(id: raid_identifier) || Raid.find_by(slug: raid_identifier)
-        return unless raid
-
-        party.update!(raid: raid, extra: raid.group.extra)
-      end
-
-      ##
-      # Assigns the party to one or more playlists owned by the current user.
-      #
-      # @param party [Party] the party record.
-      # @param playlist_ids [Array<String>] the playlist IDs from the request body.
-      # @return [void]
-      def assign_playlists(party, playlist_ids)
-        Array(playlist_ids).each do |playlist_id|
-          playlist = current_user.playlists.find_by(id: playlist_id)
-          next unless playlist
-
-          PlaylistParty.create!(playlist: playlist, party: party)
+      def import_by_kind(body)
+        case body['kind']
+        when SOLOMONIS_RUN
+          import_solomonis_run(body)
+        when SOLOMONIS_PARTY
+          import_solomonis_party(body)
+        else
+          render json: { error: 'unknown_kind', message: 'kind must be solomonis_party, solomonis_run or left out' },
+                 status: :unprocessable_content
         end
       end
 
       ##
-      # Detects the raid type based on weapon and character counts and sets the raid accordingly.
-      # - 10 weapons AND 5 characters → Farming raid
-      # - 13 weapons AND 5 characters → Farming (V2) raid
-      # - 13 weapons AND 7 characters → Unlimited raid
-      #
-      # @param party [Party] the party record.
-      # @param data [Hash] the deck data.
-      # @return [void]
-      def detect_raid_type(party, data)
-        weapons_count = data.dig('deck', 'pc', 'weapons')&.size.to_i
-        characters_count = data.dig('deck', 'npc')&.size.to_i
+      # Imports an Evoking Solomonis run from the game's expedition report.
+      # A report already imported by this user is a 409 unless update_existing
+      # is true, which updates that run in place.
+      def import_solomonis_run(body)
+        return render_unauthorized_response unless current_user
 
-        raid = if weapons_count == 10 && characters_count == 5
-                 Raid.find_by(slug: 'farming')
-               elsif weapons_count == 13 && characters_count == 5
-                 Raid.find_by(slug: 'farming-v2')
-               elsif weapons_count == 13 && characters_count == 7
-                 Raid.joins(:group).find_by(raid_groups: { unlimited: true })
-               end
+        data = body['solomonis']
+        Processors::SolomonisProcessor.validate!(data)
+        existing = imported_run(Processors::SolomonisProcessor.report_id(data))
+        return render_duplicate_report(existing) if existing && body['update_existing'] != true
 
-        return unless raid
+        options = PartyImportOptions.new(current_user, body)
+        party = existing || Party.new(user: current_user, visibility: options.visibility)
+        process_solomonis(Processors::SolomonisProcessor, party, data, body, options)
+      rescue Processors::SolomonisProcessor::ImportError => e
+        render json: { error: e.code, message: e.message }, status: :unprocessable_content
+      rescue ActiveRecord::RecordNotUnique
+        # Another request imported the same report first.
+        existing = imported_run(Processors::SolomonisProcessor.report_id(data))
+        raise unless existing
 
-        party.update!(raid: raid, extra: raid.group.extra)
+        render_duplicate_report(existing)
+      end
+
+      ##
+      # Imports an Evoking Solomonis party from the game's party deck. A new
+      # party each time, like the normal deck import.
+      def import_solomonis_party(body)
+        return render_unauthorized_response unless current_user
+
+        data = body['solomonis']
+        Processors::SolomonisPartyProcessor.validate!(data)
+        options = PartyImportOptions.new(current_user, body)
+        party = Party.new(user: current_user, visibility: options.visibility)
+        process_solomonis(Processors::SolomonisPartyProcessor, party, data, body, options)
+      rescue Processors::SolomonisProcessor::ImportError => e
+        render json: { error: e.code, message: e.message }, status: :unprocessable_content
+      end
+
+      def process_solomonis(processor_class, party, data, body, options)
+        apply_solomonis_party_options(party, body, options)
+
+        warnings = []
+        ActiveRecord::Base.transaction do
+          processor = processor_class.new(party, data)
+          processor.process
+          warnings = processor.warnings
+          options.assign_playlists(party)
+        end
+
+        render json: { party_id: party.id, shortcode: party.shortcode, warnings: warnings }, status: :created
+      end
+
+      # The current user's run imported from this report, if any. The
+      # expedition's user is always the party's owner; checked again anyway.
+      def imported_run(report_id)
+        party = SolomonisExpedition.find_by(user_id: current_user.id, game_report_id: report_id)&.party
+        party if party&.user_id == current_user.id
+      end
+
+      def render_duplicate_report(party)
+        render json: { error: 'duplicate_report', party_id: party.id, shortcode: party.shortcode },
+               status: :conflict
+      end
+
+      # Name and visibility only change when sent, so a re-import keeps the
+      # user's edits.
+      def apply_solomonis_party_options(party, body, options)
+        name = body['name']
+        party.name = name.squish.truncate(Solomonis::ReportParser::NAME_MAX_LENGTH, omission: '') if name.is_a?(String) && name.present?
+        visibility = options.requested_visibility
+        party.visibility = visibility if party.persisted? && visibility
+      end
+
+      # The request body as a Hash; anything else (an array, a number, null)
+      # renders a 422 and returns nil. Invalid JSON renders a 400.
+      def parse_request_body
+        body = JSON.parse(request.raw_post)
+        return body if body.is_a?(Hash)
+
+        Rails.logger.error "[IMPORT] Body is not a JSON object (#{body.class})"
+        render json: { error: 'Invalid JSON data' }, status: :unprocessable_content
+        nil
+      rescue JSON::ParserError
+        Rails.logger.error '[IMPORT] Invalid JSON'
+        render json: { error: 'Invalid JSON data' }, status: :bad_request
+        nil
       end
     end
   end

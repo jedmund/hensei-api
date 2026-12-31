@@ -50,18 +50,98 @@ RSpec.describe 'Parties API', type: :request do
         expect(response).to have_http_status(:ok)
         expect(response.parsed_body.dig('party', 'name')).to eq('Visible Party')
       end
+
+      it "includes Grand Order's weapon-group count and what it gives" do
+        party.update!(job: create(:job, proficiency1: 1, proficiency2: 10))
+        create(:grid_character, party: party, character: create(:character, proficiency1: 5), position: 0)
+        grid = create(:grid_summon, party: party, main: true, position: -1, uncap_level: 3)
+        create(:summon_aura, summon_granblue_id: grid.summon.granblue_id, slot: 'main', uncap_level: 3,
+                             target: 'normal_atk', value: 40, max_value: 200, condition: 'per_weapon_group',
+                             scaling: { 'effects' => [{ 'target' => 'normal_atk', 'value' => 40.0, 'max' => 200.0 },
+                                                      { 'target' => 'def', 'value' => 10.0, 'max' => 50.0 }],
+                                        'bonus_at' => nil })
+
+        get "/api/v1/parties/#{party.shortcode}", headers: headers
+
+        summon = response.parsed_body.dig('party', 'summons').find { |s| s['main'] }
+        expect(summon['active_aura_scaling']).to eq(
+          'weapon_groups' => 3, 'bonus_at' => nil, 'bonus_active' => false,
+          'effects' => [{ 'target' => 'normal_atk', 'value' => 120.0 }, { 'target' => 'def', 'value' => 30.0 }]
+        )
+      end
+
+      it "includes each summon's active aura" do
+        grid = create(:grid_summon, party: party, main: true, position: -1, uncap_level: 3)
+        create(:summon_aura, summon_granblue_id: grid.summon.granblue_id, slot: 'main', uncap_level: 3,
+                             target: 'elemental_atk', description_en: "'''Main:''' 120% boost.")
+
+        get "/api/v1/parties/#{party.shortcode}", headers: headers
+
+        aura = response.parsed_body.dig('party', 'summons').first['active_aura']
+        expect(aura).to include('slot' => 'main', 'uncap_level' => 3)
+        expect(aura.dig('description_segments', 'en').first).to include('text' => 'Main:', 'strong' => true)
+      end
     end
 
     context 'when the party is private and not owned' do
       let!(:private_party) { create(:party, user: create(:user), visibility: 3, name: 'Private Party') }
 
-      it 'returns unauthorized' do
+      it 'returns not found to another user' do
         get "/api/v1/parties/#{private_party.shortcode}", headers: headers
-        expect(response).to have_http_status(:unauthorized)
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it 'returns not found to a logged-out visitor' do
+        get "/api/v1/parties/#{private_party.shortcode}"
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it 'hides skill boosts from a logged-out visitor' do
+        get "/api/v1/parties/#{private_party.shortcode}/skill_boosts"
+        expect(response).to have_http_status(:not_found)
+      end
+
+      it 'refuses to remix it' do
+        expect do
+          post "/api/v1/parties/#{private_party.shortcode}/remix", headers: headers
+        end.not_to change(Party, :count)
+        expect(response).to have_http_status(:not_found)
       end
     end
 
-    context 'viewer_collection' do
+    context 'when the party is private and owned' do
+      let!(:own_private) { create(:party, user: user, visibility: 3, name: 'Mine') }
+
+      it 'returns the party to its owner' do
+        get "/api/v1/parties/#{own_private.shortcode}", headers: headers
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    context 'when the party is unlisted' do
+      let!(:unlisted) { create(:party, user: create(:user), visibility: 2) }
+
+      it 'is visible to a logged-out visitor' do
+        get "/api/v1/parties/#{unlisted.shortcode}"
+        expect(response).to have_http_status(:ok)
+      end
+    end
+
+    context 'when an anonymous party is private' do
+      let!(:anon_private) { create(:party, user: nil, visibility: 3, edit_key: 'anonkey') }
+
+      it 'is visible with its edit key' do
+        get "/api/v1/parties/#{anon_private.shortcode}", headers: { 'X-Edit-Key' => 'anonkey' }
+        expect(response).to have_http_status(:ok)
+      end
+
+      it 'is hidden without its edit key' do
+        get "/api/v1/parties/#{anon_private.shortcode}"
+        expect(response).to have_http_status(:not_found)
+      end
+    end
+
+    context 'with viewer_collection' do
       let(:weapon) { create(:weapon, granblue_id: '1040099001') }
       let(:character) { create(:character, granblue_id: '3040099001') }
       let(:summon) { create(:summon, granblue_id: '2040099001') }
@@ -101,7 +181,7 @@ RSpec.describe 'Parties API', type: :request do
 
         vc = response.parsed_body.dig('party', 'viewer_collection')
         expect(vc['weapons'].length).to eq(3)
-        uncap_levels = vc['weapons'].map { |w| w['uncap_level'] }
+        uncap_levels = vc['weapons'].pluck('uncap_level')
         expect(uncap_levels).to contain_exactly(3, 4, 5)
       end
 
@@ -188,7 +268,7 @@ RSpec.describe 'Parties API', type: :request do
       end
     end
 
-    context 'source_collection' do
+    context 'with source_collection' do
       let(:weapon) { create(:weapon, granblue_id: '1040098001') }
       let(:source_user) { create(:user, collection_privacy: :everyone) }
 
@@ -264,15 +344,42 @@ RSpec.describe 'Parties API', type: :request do
       expect(response).to have_http_status(:unauthorized)
       expect(party.reload.name).to eq('Old Name')
     end
+
+    it 'persists and serializes per-slot MC full_auto_skills' do
+      update_params = { party: { full_auto_skills: { '0' => false, '2' => true } } }
+
+      put "/api/v1/parties/#{party.id}", params: update_params.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['party']['full_auto_skills']).to eq('0' => false, '2' => true)
+      expect(party.reload.full_auto_skills).to eq('0' => false, '2' => true)
+    end
+
+    it 'rejects MC full_auto_skills with a non-boolean value' do
+      update_params = { party: { full_auto_skills: { '0' => 'maybe' } } }
+
+      put "/api/v1/parties/#{party.id}", params: update_params.to_json, headers: headers
+
+      expect(response).to have_http_status(:unprocessable_content)
+    end
+
+    it 'filters out-of-range MC full_auto_skills slots' do
+      update_params = { party: { full_auto_skills: { '3' => true, '4' => false } } }
+
+      put "/api/v1/parties/#{party.id}", params: update_params.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(party.reload.full_auto_skills).to eq('3' => true)
+    end
   end
 
   describe 'DELETE /api/v1/parties/:id' do
     let!(:party) { create(:party, user: user) }
 
     it 'destroys the party' do
-      expect {
+      expect do
         delete "/api/v1/parties/#{party.id}", headers: headers
-      }.to change(Party, :count).by(-1)
+      end.to change(Party, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
 
@@ -281,9 +388,9 @@ RSpec.describe 'Parties API', type: :request do
       other_token = Doorkeeper::AccessToken.create!(resource_owner_id: other_user.id, expires_in: 30.days, scopes: 'public')
       other_headers = { 'Authorization' => "Bearer #{other_token.token}", 'Content-Type' => 'application/json' }
 
-      expect {
+      expect do
         delete "/api/v1/parties/#{party.id}", headers: other_headers
-      }.not_to change(Party, :count)
+      end.not_to change(Party, :count)
       expect(response).to have_http_status(:unauthorized)
     end
   end
@@ -310,17 +417,17 @@ RSpec.describe 'Parties API', type: :request do
     end
 
     it 'allows deleting an anonymous party with correct edit_key' do
-      expect {
+      expect do
         delete "/api/v1/parties/#{anon_party.id}", headers: anon_headers
-      }.to change(Party, :count).by(-1)
+      end.to change(Party, :count).by(-1)
       expect(response).to have_http_status(:no_content)
     end
 
     it 'rejects deleting an anonymous party with wrong edit_key' do
       wrong_headers = { 'Content-Type' => 'application/json', 'X-Edit-Key' => 'wrong' }
-      expect {
+      expect do
         delete "/api/v1/parties/#{anon_party.id}", headers: wrong_headers
-      }.not_to change(Party, :count)
+      end.not_to change(Party, :count)
       expect(response).to have_http_status(:unauthorized)
     end
 
@@ -334,35 +441,35 @@ RSpec.describe 'Parties API', type: :request do
   end
 
   describe 'POST /api/v1/parties/migrate' do
-    let!(:anon_party1) { create(:party, user: nil, name: 'Anon 1') }
-    let!(:anon_party2) { create(:party, user: nil, name: 'Anon 2') }
+    let!(:first_anon_party) { create(:party, user: nil, name: 'Anon 1') }
+    let!(:second_anon_party) { create(:party, user: nil, name: 'Anon 2') }
 
     before do
-      anon_party1.update_columns(edit_key: 'key1')
-      anon_party2.update_columns(edit_key: 'key2')
+      first_anon_party.update_columns(edit_key: 'key1')
+      second_anon_party.update_columns(edit_key: 'key2')
     end
 
     it 'migrates anonymous parties with valid edit keys' do
       post '/api/v1/parties/migrate',
            params: { parties: [
-             { shortcode: anon_party1.shortcode, edit_key: 'key1' },
-             { shortcode: anon_party2.shortcode, edit_key: 'key2' }
+             { shortcode: first_anon_party.shortcode, edit_key: 'key1' },
+             { shortcode: second_anon_party.shortcode, edit_key: 'key2' }
            ] }.to_json,
            headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json['migrated_count']).to eq(2)
-      expect(json['results'].map { |r| r['status'] }).to all(eq('migrated'))
+      expect(json['results'].pluck('status')).to all(eq('migrated'))
 
-      anon_party1.reload
-      expect(anon_party1.user_id).to eq(user.id)
-      expect(anon_party1.edit_key).to be_nil
+      first_anon_party.reload
+      expect(first_anon_party.user_id).to eq(user.id)
+      expect(first_anon_party.edit_key).to be_nil
     end
 
     it 'rejects unauthenticated requests' do
       post '/api/v1/parties/migrate',
-           params: { parties: [{ shortcode: anon_party1.shortcode, edit_key: 'key1' }] }.to_json,
+           params: { parties: [{ shortcode: first_anon_party.shortcode, edit_key: 'key1' }] }.to_json,
            headers: { 'Content-Type' => 'application/json' }
 
       expect(response).to have_http_status(:unauthorized)
@@ -379,14 +486,27 @@ RSpec.describe 'Parties API', type: :request do
       expect(response.parsed_body['results'].first['status']).to eq('already_claimed')
     end
 
+    it 'reports another user\'s private party as not_found' do
+      stranger = create(:user)
+      private_party = create(:party, user: stranger, name: 'Sneaky', visibility: 3)
+
+      post '/api/v1/parties/migrate',
+           params: { parties: [{ shortcode: private_party.shortcode, edit_key: 'anything' }] }.to_json,
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['results'].first['status']).to eq('not_found')
+      expect(private_party.reload.user_id).to eq(stranger.id)
+    end
+
     it 'returns invalid_key for wrong edit key' do
       post '/api/v1/parties/migrate',
-           params: { parties: [{ shortcode: anon_party1.shortcode, edit_key: 'wrong' }] }.to_json,
+           params: { parties: [{ shortcode: first_anon_party.shortcode, edit_key: 'wrong' }] }.to_json,
            headers: headers
 
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body['results'].first['status']).to eq('invalid_key')
-      expect(anon_party1.reload.user_id).to be_nil
+      expect(first_anon_party.reload.user_id).to be_nil
     end
 
     it 'returns not_found for bad shortcode' do
@@ -399,7 +519,7 @@ RSpec.describe 'Parties API', type: :request do
     end
 
     it 'falls back to server-stored edit keys when no parties param' do
-      user.user_edit_keys.create!(edit_key: 'key1', shortcode: anon_party1.shortcode)
+      user.user_edit_keys.create!(edit_key: 'key1', shortcode: first_anon_party.shortcode)
 
       post '/api/v1/parties/migrate', params: {}.to_json, headers: headers
 
@@ -409,10 +529,10 @@ RSpec.describe 'Parties API', type: :request do
     end
 
     it 'cleans up deposited edit keys after migration' do
-      user.user_edit_keys.create!(edit_key: 'key1', shortcode: anon_party1.shortcode)
+      user.user_edit_keys.create!(edit_key: 'key1', shortcode: first_anon_party.shortcode)
 
       post '/api/v1/parties/migrate',
-           params: { parties: [{ shortcode: anon_party1.shortcode, edit_key: 'key1' }] }.to_json,
+           params: { parties: [{ shortcode: first_anon_party.shortcode, edit_key: 'key1' }] }.to_json,
            headers: headers
 
       expect(response).to have_http_status(:ok)
@@ -421,31 +541,31 @@ RSpec.describe 'Parties API', type: :request do
   end
 
   describe 'POST /api/v1/parties/preview_migrate' do
-    let!(:anon_party1) { create(:party, user: nil, name: 'Anon 1') }
-    let!(:anon_party2) { create(:party, user: nil, name: 'Anon 2') }
+    let!(:first_anon_party) { create(:party, user: nil, name: 'Anon 1') }
+    let!(:second_anon_party) { create(:party, user: nil, name: 'Anon 2') }
 
     before do
-      anon_party1.update_columns(edit_key: 'key1')
-      anon_party2.update_columns(edit_key: 'key2')
+      first_anon_party.update_columns(edit_key: 'key1')
+      second_anon_party.update_columns(edit_key: 'key2')
     end
 
     it 'returns preview data for valid edit keys without modifying parties' do
       post '/api/v1/parties/preview_migrate',
            params: { parties: [
-             { shortcode: anon_party1.shortcode, edit_key: 'key1' },
-             { shortcode: anon_party2.shortcode, edit_key: 'key2' }
+             { shortcode: first_anon_party.shortcode, edit_key: 'key1' },
+             { shortcode: second_anon_party.shortcode, edit_key: 'key2' }
            ] }.to_json,
            headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json['parties'].length).to eq(2)
-      expect(json['parties'].map { |r| r['status'] }).to all(eq('ready'))
+      expect(json['parties'].pluck('status')).to all(eq('ready'))
       expect(json['parties'].first['party']).to be_present
 
-      anon_party1.reload
-      expect(anon_party1.user_id).to be_nil
-      expect(anon_party1.edit_key).to eq('key1')
+      first_anon_party.reload
+      expect(first_anon_party.user_id).to be_nil
+      expect(first_anon_party.edit_key).to eq('key1')
     end
 
     it 'returns already_claimed for parties that already have a user_id' do
@@ -460,6 +580,35 @@ RSpec.describe 'Parties API', type: :request do
       expect(response.parsed_body['parties'].first['party']).to be_present
     end
 
+    it 'hides another user\'s private party behind not_found' do
+      stranger = create(:user)
+      private_party = create(:party, user: stranger, name: 'Sneaky', visibility: 3)
+
+      post '/api/v1/parties/preview_migrate',
+           params: { parties: [{ shortcode: private_party.shortcode, edit_key: 'anything' }] }.to_json,
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      entry = response.parsed_body['parties'].first
+      expect(entry['status']).to eq('not_found')
+      expect(entry['party']).to be_nil
+      expect(response.body).not_to include('Sneaky')
+    end
+
+    it 'previews another user\'s public party as already_claimed' do
+      stranger = create(:user)
+      public_party = create(:party, user: stranger, name: 'Their public', visibility: 1)
+
+      post '/api/v1/parties/preview_migrate',
+           params: { parties: [{ shortcode: public_party.shortcode, edit_key: 'anything' }] }.to_json,
+           headers: headers
+
+      expect(response).to have_http_status(:ok)
+      entry = response.parsed_body['parties'].first
+      expect(entry['status']).to eq('already_claimed')
+      expect(entry['party']['name']).to eq('Their public')
+    end
+
     it 'returns not_found for bad shortcode' do
       post '/api/v1/parties/preview_migrate',
            params: { parties: [{ shortcode: 'NOPE99', edit_key: 'key1' }] }.to_json,
@@ -472,7 +621,7 @@ RSpec.describe 'Parties API', type: :request do
 
     it 'returns invalid_key for wrong edit key' do
       post '/api/v1/parties/preview_migrate',
-           params: { parties: [{ shortcode: anon_party1.shortcode, edit_key: 'wrong' }] }.to_json,
+           params: { parties: [{ shortcode: first_anon_party.shortcode, edit_key: 'wrong' }] }.to_json,
            headers: headers
 
       expect(response).to have_http_status(:ok)
@@ -482,10 +631,54 @@ RSpec.describe 'Parties API', type: :request do
 
     it 'requires authentication' do
       post '/api/v1/parties/preview_migrate',
-           params: { parties: [{ shortcode: anon_party1.shortcode, edit_key: 'key1' }] }.to_json,
+           params: { parties: [{ shortcode: first_anon_party.shortcode, edit_key: 'key1' }] }.to_json,
            headers: { 'Content-Type' => 'application/json' }
 
       expect(response).to have_http_status(:unauthorized)
+    end
+  end
+
+  describe 'GET /api/v1/parties/:shortcode remix visibility' do
+    it 'leaves other users\' private remixes out of a public party\'s remix list' do
+      public_party = create(:party, user: user, name: 'Public original', visibility: 1)
+      stranger = create(:user)
+      create(:party, user: stranger, source_party: public_party, remix: true, visibility: 3, name: 'Hidden remix')
+      create(:party, user: stranger, source_party: public_party, remix: true, visibility: 1, name: 'Shown remix')
+
+      get "/api/v1/parties/#{public_party.shortcode}"
+
+      expect(response).to have_http_status(:ok)
+      remixes = response.parsed_body['party']['remixes']
+      names = remixes.pluck('name')
+      expect(names).to include('Shown remix')
+      expect(names).not_to include('Hidden remix')
+    end
+
+    it 'hides a private source party from its remix\'s response' do
+      owner = create(:user)
+      private_source = create(:party, user: owner, name: 'Private source', visibility: 3)
+      remixer = create(:user)
+      remix = create(:party, user: remixer, source_party: private_source, remix: true, visibility: 1, name: 'Remix of hidden')
+
+      get "/api/v1/parties/#{remix.shortcode}"
+
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['party']['source_party']).to be_nil
+    end
+
+    it 'shows private remixes to an admin in admin mode' do
+      public_party = create(:party, user: user, name: 'Admin view', visibility: 1)
+      stranger = create(:user)
+      create(:party, user: stranger, source_party: public_party, remix: true, visibility: 3, name: 'Admin remix')
+
+      admin = create(:user, role: 9)
+      admin_token = Doorkeeper::AccessToken.create!(resource_owner_id: admin.id, expires_in: 30.days, scopes: 'public')
+      get "/api/v1/parties/#{public_party.shortcode}",
+          headers: { 'Authorization' => "Bearer #{admin_token.token}", 'X-Admin-Mode' => 'true' }
+
+      expect(response).to have_http_status(:ok)
+      names = response.parsed_body['party']['remixes'].pluck('name')
+      expect(names).to include('Admin remix')
     end
   end
 
@@ -514,6 +707,19 @@ RSpec.describe 'Parties API', type: :request do
       end
     end
 
+    it 'includes the special flag needed to render story ULB character artwork' do
+      story_character = create(:character, :special_ulb)
+      party = create(:party, user: user, visibility: 1)
+      create(:grid_character, party: party, character: story_character, uncap_level: 5)
+      party.update_columns(characters_count: 4, weapons_count: 5, summons_count: 2)
+
+      get '/api/v1/parties', headers: headers
+
+      expect(response).to have_http_status(:ok)
+      result = response.parsed_body['results'].find { |candidate| candidate['id'] == party.id }
+      expect(result.dig('characters', 0, 'character', 'special')).to be true
+    end
+
     context 'with default filters' do
       let!(:good_party) do
         create(:party, user: user, weapons_count: 5, characters_count: 4, summons_count: 2, visibility: 1)
@@ -521,14 +727,25 @@ RSpec.describe 'Parties API', type: :request do
       let!(:bad_party) do
         create(:party, user: user, weapons_count: 2, characters_count: 2, summons_count: 1, visibility: 1)
       end
+      let!(:mc_only_party) do
+        create(:party, user: user, weapons_count: 5, characters_count: 0, summons_count: 2, visibility: 1)
+      end
 
       it 'returns only parties meeting the default thresholds' do
         get '/api/v1/parties', headers: headers
         expect(response).to have_http_status(:ok)
 
-        party_ids = response.parsed_body['results'].map { |p| p['id'] }
+        party_ids = response.parsed_body['results'].pluck('id')
         expect(party_ids).to include(good_party.id)
         expect(party_ids).not_to include(bad_party.id)
+      end
+
+      it 'includes MC-only teams with no characters' do
+        get '/api/v1/parties', headers: headers
+        expect(response).to have_http_status(:ok)
+
+        party_ids = response.parsed_body['results'].pluck('id')
+        expect(party_ids).to include(mc_only_party.id)
       end
     end
   end

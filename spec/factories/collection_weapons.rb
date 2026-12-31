@@ -1,7 +1,7 @@
 FactoryBot.define do
   factory :collection_weapon do
-    association :user
-    association :weapon
+    user
+    weapon
     uncap_level { 3 }
     transcendence_step { 0 }
     awakening { nil }
@@ -52,13 +52,14 @@ FactoryBot.define do
     trait :with_awakening do
       after(:build) do |collection_weapon|
         collection_weapon.awakening = Awakening.where(object_type: 'Weapon').first ||
-                                     FactoryBot.create(:awakening, object_type: 'Weapon')
+                                      FactoryBot.create(:awakening, object_type: 'Weapon')
         collection_weapon.awakening_level = 5
       end
     end
 
     # Trait for weapon with keys
     trait :with_keys do
+      uncap_level { 5 } # Opus pendulum/chain slots open at 4★/5★ (WeaponKeySlots)
       after(:build) do |collection_weapon|
         # Use an Opus weapon since it supports keys
         collection_weapon.weapon = FactoryBot.create(:weapon, :opus)
@@ -81,12 +82,13 @@ FactoryBot.define do
     # Trait for AX weapon with skills
     trait :with_ax do
       ax_strength1 { 3.5 }
-      ax_strength2 { 10.0 }
+      ax_strength2 { 4.0 }
       after(:build) do |collection_weapon|
+        collection_weapon.weapon = FactoryBot.create(:weapon, :with_ax)
         collection_weapon.ax_modifier1 = WeaponStatModifier.find_by(slug: 'ax_atk') ||
                                          FactoryBot.create(:weapon_stat_modifier, :ax_atk)
-        collection_weapon.ax_modifier2 = WeaponStatModifier.find_by(slug: 'ax_hp') ||
-                                         FactoryBot.create(:weapon_stat_modifier, :ax_hp)
+        collection_weapon.ax_modifier2 = WeaponStatModifier.find_by(slug: 'ax_ca_dmg') ||
+                                         FactoryBot.create(:weapon_stat_modifier, :ax_ca_dmg)
       end
     end
 
@@ -102,7 +104,7 @@ FactoryBot.define do
 
     # Trait for element-changed weapon (Revans weapons)
     trait :element_changed do
-      element { rand(0..5) } # Random element 0-5
+      element { 2 }
     end
 
     # Trait for fully upgraded weapon
@@ -114,7 +116,7 @@ FactoryBot.define do
         opus_series = WeaponSeries.find_by(slug: 'dark-opus') || FactoryBot.create(:weapon_series, :opus)
         collection_weapon.weapon = FactoryBot.create(:weapon, :transcendable, weapon_series: opus_series)
         collection_weapon.awakening = Awakening.where(object_type: 'Weapon').first ||
-                                     FactoryBot.create(:awakening, object_type: 'Weapon')
+                                      FactoryBot.create(:awakening, object_type: 'Weapon')
         collection_weapon.awakening_level = 10
         # Create keys with distinct slots compatible with Opus weapons
         collection_weapon.weapon_key1 = FactoryBot.create(:weapon_key, :opus_key, slot: 0)

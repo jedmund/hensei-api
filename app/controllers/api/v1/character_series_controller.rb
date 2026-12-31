@@ -3,6 +3,9 @@
 module Api
   module V1
     class CharacterSeriesController < Api::V1::ApiController
+      # What create and update accept; the admin schema publishes it
+      PERMITTED = %i[name_en name_jp slug order].freeze
+
       before_action :set_character_series, only: %i[show update destroy]
       before_action :ensure_editor_role, only: %i[create update destroy]
 
@@ -41,9 +44,9 @@ module Api
       def destroy
         if @character_series.characters.exists?
           render json: ErrorBlueprint.render(nil, error: {
-            message: 'Cannot delete series with associated characters',
-            code: 'has_dependencies'
-          }), status: :unprocessable_entity
+                                               message: 'Cannot delete series with associated characters',
+                                               code: 'has_dependencies'
+                                             }), status: :unprocessable_content
         else
           @character_series.destroy!
           head :no_content
@@ -54,11 +57,11 @@ module Api
 
       def set_character_series
         # Support lookup by slug or UUID
-        @character_series = CharacterSeries.find_by(slug: params[:id]) || CharacterSeries.find(params[:id])
+        @character_series = CharacterSeries.find_by(slug: params[:id]) || CharacterSeries.find(params.expect(:id))
       end
 
       def character_series_params
-        params.require(:character_series).permit(:name_en, :name_jp, :slug, :order)
+        params.expect(character_series: [*PERMITTED])
       end
     end
   end

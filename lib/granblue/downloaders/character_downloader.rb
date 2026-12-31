@@ -43,25 +43,41 @@ module Granblue
           log_info "Downloading style swap variant: #{@id}_01_st2 -> #{@id}_01_style" if @verbose
           download_style_variant(selected_size)
         else
-          # All characters have 01 and 02 variants
-          poses = %w[01 02]
-          poses << '03' if character.flb
-          poses << '04' if character.transcendence
-
-          variants = poses.map { |pose| "#{@id}_#{pose}" }
-
-          log_info "Downloading character variants: #{variants.join(', ')}" if @verbose
-
-          variants.each do |variant_id|
-            download_variant(variant_id, selected_size)
-          end
-
-          # Gender variants (Gran=_0, Djeeta=_1) only for characters that have them
-          download_gender_variants(poses, selected_size) if character.gender_variants?
-
-          # Null-element characters (element == 0) have element-suffixed variants
-          download_element_variants(character, poses, selected_size) if character.element&.zero?
+          download_pose_variants(character, selected_size)
         end
+      end
+
+      # Downloads a character's poses, then its gender and element copies of them.
+      #
+      # @param character [Character] Character model instance to download images for
+      # @param selected_size [String] The size to download. If nil, downloads all sizes.
+      # @return [void]
+      def download_pose_variants(character, selected_size)
+        poses = poses_for(character)
+        variants = poses.map { |pose| "#{@id}_#{pose}" }
+
+        log_info "Downloading character variants: #{variants.join(', ')}" if @verbose
+
+        variants.each do |variant_id|
+          download_variant(variant_id, selected_size)
+        end
+
+        # Gender variants (Gran=_0, Djeeta=_1) only for characters that have them
+        download_gender_variants(poses, selected_size) if character.gender_variants?
+
+        # Null-element characters (element == 0) have element-suffixed variants
+        download_element_variants(character, poses, selected_size) if character.element&.zero?
+      end
+
+      # All characters have 01 and 02; 03 comes with FLB and 04 with ULB or transcendence.
+      #
+      # @param character [Character]
+      # @return [Array<String>]
+      def poses_for(character)
+        poses = %w[01 02]
+        poses << '03' if character.flb
+        poses << '04' if character.ulb || character.transcendence
+        poses
       end
 
       # Downloads gender variants (Gran=_0, Djeeta=_1) for any character.
@@ -81,8 +97,8 @@ module Granblue
         end
       end
 
-      # Downloads element-suffixed variants for null-element characters.
-      # Fetches from game CDN using GBF element IDs but stores with internal element IDs.
+      # Downloads element-suffixed variants for null-element characters. The game CDN and our
+      # storage use the same element numbers.
       #
       # @param poses [Array<String>] Available poses (e.g., ["01", "02", "03"])
       # @param selected_size [String] The size to download. If nil, downloads all sizes.
@@ -91,61 +107,13 @@ module Granblue
         log_info "Downloading element variants for null-element character #{@id}"
 
         (1..6).each do |element|
-          gbf_element = GranblueEnums::INTERNAL_TO_GBF_ELEMENT[element] || element
           poses.each do |pose|
             if character.gender_variants?
-              (0..1).each do |gender|
-                source_id = "#{@id}_#{pose}_0#{gbf_element}_#{gender}"
-                storage_id = "#{@id}_#{pose}_0#{element}_#{gender}"
-                download_remapped_variant(source_id, storage_id, selected_size)
-              end
+              (0..1).each { |gender| download_variant("#{@id}_#{pose}_0#{element}_#{gender}", selected_size) }
             else
-              source_id = "#{@id}_#{pose}_0#{gbf_element}"
-              storage_id = "#{@id}_#{pose}_0#{element}"
-              download_remapped_variant(source_id, storage_id, selected_size)
+              download_variant("#{@id}_#{pose}_0#{element}", selected_size)
             end
           end
-        end
-      end
-
-      # Downloads a variant where source URL and storage filename differ.
-      # Used for element variants where GBF element IDs differ from internal IDs.
-      #
-      # @param source_id [String] Variant ID for the game CDN URL
-      # @param storage_id [String] Variant ID for S3/local storage
-      # @param selected_size [String] The size to download. If nil, downloads all sizes.
-      # @return [void]
-      def download_remapped_variant(source_id, storage_id, selected_size = nil)
-        return if @test_mode
-
-        sizes = selected_size ? [selected_size] : SIZES
-
-        sizes.each_with_index do |size, index|
-          source_url = build_variant_url(source_id, size)
-          ext = size == 'detail' ? '.png' : '.jpg'
-          storage_filename = "#{storage_id}#{ext}"
-          path = download_path(size)
-          s3_key = build_s3_key(size, storage_filename)
-          local_path = "#{path}/#{storage_filename}"
-
-          next unless should_download?(local_path, s3_key)
-
-          if index == sizes.size - 1
-            log_info "\t└ #{size}: #{source_url} -> #{storage_filename}..."
-          else
-            log_info "\t├ #{size}: #{source_url} -> #{storage_filename}..."
-          end
-
-          case @storage
-          when :local
-            download_to_local(source_url, local_path)
-          when :s3
-            stream_to_s3(source_url, s3_key)
-          when :both
-            download_to_both(source_url, local_path, s3_key)
-          end
-        rescue OpenURI::HTTPError
-          log_info "\t404 returned\t#{source_url}"
         end
       end
 
@@ -234,18 +202,16 @@ module Granblue
         'https://prd-game-a-granbluefantasy.akamaized.net/assets_en/img/sp/assets/npc'
       end
 
+      DIRECTORY_FOR_SIZE = { main: 'f', grid: 'm', square: 's', detail: 'detail' }.freeze
+      private_constant :DIRECTORY_FOR_SIZE
+
       # Gets directory name for a size variant
       #
       # @param size [String] Image size variant
       # @return [String] Directory name in game asset URL structure
       # @note Maps "main" -> "f", "grid" -> "m", "square" -> "s"
       def directory_for_size(size)
-        case size.to_s
-        when 'main' then 'f'
-        when 'grid' then 'm'
-        when 'square' then 's'
-        when 'detail' then 'detail'
-        end
+        DIRECTORY_FOR_SIZE[size.to_s.to_sym]
       end
     end
   end

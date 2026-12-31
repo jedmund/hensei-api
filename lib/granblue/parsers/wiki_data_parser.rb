@@ -23,7 +23,7 @@ module Granblue
         end
 
         # Rarity
-        suggestions[:rarity] = Wiki.rarities[data['rarity']] if data['rarity'].present?
+        suggestions[:rarity] = rarity_from(data['rarity'], data['id'])
 
         # Element - capitalize first letter for case-insensitive lookup
         if data['element'].present?
@@ -56,12 +56,7 @@ module Granblue
         suggestions[:max_atk] = data['max_atk'].to_i if data['max_atk'].present?
         suggestions[:max_atk_flb] = data['flb_atk'].to_i if data['flb_atk'].present?
 
-        # Uncap status - characters use max_evo (5=FLB, 6=transcendence)
-        if data['max_evo'].present?
-          evo = data['max_evo'].to_i
-          suggestions[:flb] = evo >= 5
-          suggestions[:transcendence] = evo >= 6
-        end
+        suggestions.merge!(parse_character_uncap(data))
         # Fallback to legacy 5star field if max_evo not present
         suggestions[:flb] ||= Wiki.boolean.fetch(data['5star'], false) if data['5star'].present?
 
@@ -69,32 +64,59 @@ module Granblue
         # The |series= field can be comma-separated (e.g., "evoker,summer")
         if data['series'].present?
           series_values = data['series'].to_s.downcase.split(',').map(&:strip)
-          series = series_values.map { |s| Wiki.character_series[s] }.compact
+          series = series_values.filter_map { |s| Wiki.character_series[s] }
           suggestions[:series] = series.uniq.sort if series.any?
         end
 
         # Dates
         suggestions[:release_date] = parse_date(data['release_date']) if data['release_date'].present?
-        suggestions[:flb_date] = parse_date(data['5star_date']) if data['5star_date'].present?
-        suggestions[:transcendence_date] = parse_date(data['6star_date']) if data['6star_date'].present?
 
         # External links - parse URLs to extract values
         suggestions[:gamewith] = parse_gamewith_url(data['link_gamewith']) if data['link_gamewith'].present?
         suggestions[:kamigame] = parse_kamigame_url(data['link_kamigame'], :character) if data['link_kamigame'].present?
 
-        # Gacha fields - parse from obtain and series fields
+        # Season comes from the series field, with obtain as a fallback
         obtain = data['obtain'].to_s.downcase
         wiki_series = data['series'].to_s.downcase.strip
 
-        # Season (from series field)
         suggestions[:season] = character_season_from_series(wiki_series, obtain)
-
-        # Promotions (from obtain and series fields)
-        promotions = character_promotions_from_obtain(obtain, wiki_series)
-        suggestions[:promotions] = promotions if promotions.any?
 
         suggestions.compact
       end
+
+      # Classify a character's uncap progression and route its uncap dates.
+      # Story characters have three base stars and use max_evo 4/5 for
+      # FLB/ULB; regular characters use max_evo 5/6 for FLB/transcendence.
+      def self.parse_character_uncap(data)
+        suggestions = {}
+
+        suggestions.merge!(character_uncap_classification(data['uncap_type'], data['max_evo'].to_i)) if data['max_evo'].present?
+
+        if suggestions[:special]
+          # Current story-character pages use max_evo=5 and 5star_date for
+          # their second blue star. Also accept the older 6star_date shape.
+          final_uncap_date = data['6star_date'].presence || data['5star_date'].presence
+          suggestions[:ulb_date] = parse_date(final_uncap_date) if suggestions[:ulb] && final_uncap_date
+          suggestions[:flb_date] = parse_date(data['5star_date']) if data['6star_date'].present? && data['5star_date'].present?
+        else
+          suggestions[:flb_date] = parse_date(data['5star_date']) if data['5star_date'].present?
+          suggestions[:transcendence_date] = parse_date(data['6star_date']) if data['6star_date'].present?
+        end
+
+        suggestions
+      end
+
+      def self.character_uncap_classification(uncap_type, max_evo)
+        story = uncap_type.to_s.strip.casecmp('story').zero?
+
+        {
+          flb: max_evo >= (story ? 4 : 5),
+          special: story,
+          ulb: story && max_evo >= 5,
+          transcendence: !story && max_evo >= 6
+        }
+      end
+      private_class_method :character_uncap_classification
 
       # Parse weapon wiki text into suggestion fields
       def self.parse_weapon(wiki_text)
@@ -106,10 +128,10 @@ module Granblue
         suggestions[:name_en] = data['name'] if data['name'].present?
         suggestions[:name_jp] = data['jpname'] if data['jpname'].present?
         # Strip _note suffix from null element weapon IDs
-        suggestions[:granblue_id] = data['id'].sub(/_note\z/, '') if data['id'].present?
+        suggestions[:granblue_id] = data['id'].delete_suffix('_note') if data['id'].present?
 
         # Rarity
-        suggestions[:rarity] = Wiki.rarities[data['rarity']] if data['rarity'].present?
+        suggestions[:rarity] = rarity_from(data['rarity'], data['id'])
 
         # Element - capitalize first letter for case-insensitive lookup
         if data['element'].present?
@@ -178,7 +200,7 @@ module Granblue
         suggestions[:summon_id] = data['summonid'] if data['summonid'].present?
 
         # Rarity
-        suggestions[:rarity] = Wiki.rarities[data['rarity']] if data['rarity'].present?
+        suggestions[:rarity] = rarity_from(data['rarity'], data['id'])
 
         # Element - capitalize first letter for case-insensitive lookup
         if data['element'].present?
@@ -268,15 +290,13 @@ module Granblue
         value = value.to_s.strip
 
         # Handle MediaWiki template syntax {{{link_gamewith|VALUE}}}
-        if value =~ /\{\{\{link_gamewith\|(\d+)\}\}\}/
-          return $1
-        end
+        return ::Regexp.last_match(1) if value =~ /\{\{\{link_gamewith\|(\d+)\}\}\}/
 
         # If it's a full URL, extract the ID
-        if value =~ /gamewith\.jp\/article\/show\/(\d+)/
-          $1
+        if value =~ %r{gamewith\.jp/article/show/(\d+)}
+          ::Regexp.last_match(1)
         # If it's already just a numeric ID, return it
-        elsif value =~ /^\d+$/
+        elsif /^\d+$/.match?(value)
           value
         end
       end
@@ -295,10 +315,11 @@ module Granblue
         # Handle MediaWiki template syntax {{{link_kamigame|VALUE}}}
         # This may contain nested templates like {{{jpname|}}}
         if value =~ /\{\{\{link_kamigame\|([^}]*)\}\}\}/
-          extracted = $1
+          extracted = ::Regexp.last_match(1)
           # If the extracted value contains nested templates, skip it
           return nil if extracted.include?('{{{')
           return nil if extracted.blank?
+
           value = extracted
         end
 
@@ -310,19 +331,13 @@ module Granblue
           case entity_type
           when :character
             # https://kamigame.jp/グラブル/キャラクター/SSR水着リッチ.html -> SSR水着リッチ
-            if decoded =~ /キャラクター\/([^\/]+)\.html$/
-              $1
-            end
+            ::Regexp.last_match(1) if decoded =~ %r{キャラクター/([^/]+)\.html$}
           when :weapon
             # https://kamigame.jp/グラブル/武器/SSR/ブラインド.html -> ブラインド
-            if decoded =~ /武器\/(?:SSR|SR|R)\/([^\/]+)\.html$/
-              $1
-            end
+            ::Regexp.last_match(1) if decoded =~ %r{武器/(?:SSR|SR|R)/([^/]+)\.html$}
           when :summon
             # https://kamigame.jp/グラブル/召喚石/SSR/アグニス.html -> SSR/アグニス
-            if decoded =~ /召喚石\/((?:SSR|SR|R)\/[^\/]+)\.html$/
-              $1
-            end
+            ::Regexp.last_match(1) if decoded =~ %r{召喚石/((?:SSR|SR|R)/[^/]+)\.html$}
           end
         else
           # Assume it's already just the slug value
@@ -334,9 +349,6 @@ module Granblue
         nil
       end
 
-      # Seasonal series that indicate a character is only available during that season
-      SEASONAL_SERIES = %w[holiday summer valentine halloween formal].freeze
-
       # Maps series values to CharacterSeason enum values
       SEASON_MAP = {
         'valentine' => 1,
@@ -345,21 +357,6 @@ module Granblue
         'halloween' => 4,
         'holiday' => 5
       }.freeze
-
-      # Maps series to Promotion enum values for seasonal characters
-      SEASONAL_PROMOTION_MAP = {
-        'holiday' => 9,
-        'summer' => 7,
-        'valentine' => 6,
-        'halloween' => 8,
-        'formal' => 11
-      }.freeze
-
-      # Indicators in obtain field that mean character is gacha-available
-      GACHA_INDICATORS = %w[premium flash legend classic classic2 grand zodiac valentine summer halloween holiday formal normal].freeze
-
-      # Non-gacha obtain values
-      NON_GACHA_INDICATORS = %w[rotb event side story promo eternal evoker archangel].freeze
 
       # Extract season from wiki series field
       # @param wiki_series [String] The series field value (e.g., "holiday", "summer")
@@ -378,63 +375,25 @@ module Granblue
         nil
       end
 
-      # Determine if character can be pulled from gacha
-      # @param obtain [String] The obtain field value
-      # @param wiki_series [String] The series field value
-      # @return [Boolean]
-      def self.gacha_available_from_obtain(obtain, wiki_series)
-        return false if obtain.blank?
-
-        # Check for non-gacha indicators
-        return false if NON_GACHA_INDICATORS.any? { |indicator| obtain.include?(indicator) }
-
-        # Check for gacha indicators
-        GACHA_INDICATORS.any? { |indicator| obtain.include?(indicator) }
-      end
-
-      # Extract promotions array from obtain and series fields
-      # @param obtain [String] The obtain field value
-      # @param wiki_series [String] The series field value
-      # @return [Array<Integer>] Array of Promotion enum values
-      def self.character_promotions_from_obtain(obtain, wiki_series)
-        return [] unless gacha_available_from_obtain(obtain, wiki_series)
-
-        promotions = []
-
-        # Seasonal characters ONLY get their seasonal promotion
-        if SEASONAL_SERIES.include?(wiki_series)
-          promotions << SEASONAL_PROMOTION_MAP[wiki_series] if SEASONAL_PROMOTION_MAP[wiki_series]
-          return promotions
-        end
-
-        # Check if obtain indicates a seasonal banner (e.g., obtain=premium,holiday)
-        SEASONAL_SERIES.each do |series|
-          if obtain.include?(series)
-            promotions << SEASONAL_PROMOTION_MAP[series] if SEASONAL_PROMOTION_MAP[series]
-            return promotions
-          end
-        end
-
-        # Standard characters get Premium, Flash, Legend by default
-        promotions << 1 # Premium
-        promotions << 4 # Flash
-        promotions << 5 # Legend
-
-        # Add Classic pools only if explicitly mentioned
-        promotions << 2 if obtain.include?('classic') && !obtain.include?('classic2')
-        promotions << 3 if obtain.include?('classic2')
-
-        promotions.uniq.sort
-      end
-
       # Calculate max level for weapons based on rarity and uncap status
+      # Wiki pages mostly write rarity in lowercase ("sr"), sometimes not at all.
+      # Granblue IDs carry rarity in their third digit (1030xxxxxx is an SR
+      # weapon, 3040xxxxxx an SSR character), which covers missing values.
+      # @return [Integer, nil] Rarity enum value, or nil when neither resolves
+      def self.rarity_from(value, granblue_id)
+        rarity = Wiki.rarities[value.to_s.strip.upcase]
+        rarity || { '2' => 1, '3' => 2, '4' => 3 }[granblue_id.to_s[2]]
+      end
+
       # R weapons: max 50
-      # SR weapons: max 75
+      # SR weapons: max 75 (FLB: 120)
       # SSR weapons: max 100 (FLB: 150, ULB: 200, Trans: 250)
+      # Unknown rarity has no max level, rather than defaulting to SSR's.
       def self.calculate_weapon_max_level(rarity, flb, ulb, transcendence)
         case rarity
-        when 1 then 50  # R
-        when 2 then 75  # SR
+        when nil then nil
+        when 1 then 50 # R
+        when 2 then flb ? 120 : 75 # SR
         else # SSR (3+)
           if transcendence
             250
@@ -449,13 +408,15 @@ module Granblue
       end
 
       # Calculate max level for summons based on rarity and uncap status
-      # R summons: max 30
-      # SR summons: max 60
+      # R summons: max 50
+      # SR summons: max 75
       # SSR summons: max 100 (FLB: 150, ULB: 200, Trans: 250)
+      # Unknown rarity has no max level, rather than defaulting to SSR's.
       def self.calculate_summon_max_level(rarity, flb, ulb, transcendence)
         case rarity
-        when 1 then 30  # R
-        when 2 then 60  # SR
+        when nil then nil
+        when 1 then 50  # R
+        when 2 then 75  # SR
         else # SSR (3+)
           if transcendence
             250

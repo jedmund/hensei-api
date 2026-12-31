@@ -36,7 +36,7 @@ class PartyQueryBuilder
     query = apply_includes(query, @params[:includes]) if @params[:includes].present?
     query = apply_excludes(query, @params[:excludes]) if @params[:excludes].present?
     query = apply_collection_filter(query) if @params[:collection_filter].present? && @current_user
-    query.order(created_at: :desc)
+    apply_sort(query)
   end
 
   private
@@ -55,16 +55,72 @@ class PartyQueryBuilder
     query = apply_has_video_filter(query)
     query = apply_boost_mod_filter(query)
     query = apply_difficulty_filter(query)
+    query = apply_solomonis_filters(query)
+    apply_label_filter(query)
+  end
 
-    query
+  # `sort=rising` lists only teams in Rising, in Home's Rising order (see
+  # Party.rising). `participation` is its old name, kept for old links.
+  # Anything else keeps newest first.
+  RISING_SORTS = %w[rising participation].freeze
+  private_constant :RISING_SORTS
+
+  def apply_sort(query)
+    if RISING_SORTS.include?(@params[:sort])
+      query.rising
+    else
+      query.order(created_at: :desc)
+    end
+  end
+
+  # `label=<slug>`: parties whose label is that sticker (see
+  # PartyStickerSummary.labels_for).
+  def apply_label_filter(query)
+    return query if @params[:label].blank?
+
+    query.where(id: PartyStickerSummary.labelled_party_ids(@params[:label]))
+  end
+
+  # Evoking Solomonis filters, applied only when the raid filter is a
+  # Solomonis zone: `route_evoker` (character UUID or granblue_id) and
+  # `pledge_level` (one level or a comma-separated list).
+  def apply_solomonis_filters(query)
+    return query unless solomonis_filter_requested? && solomonis_zone_requested?
+
+    conditions = {}
+    if @params[:route_evoker].present?
+      value = @params[:route_evoker].to_s
+      conditions[:route_evoker_id] =
+        value.match?(UUID_REGEX) ? value : Character.where(granblue_id: value).select(:id)
+    end
+    if @params[:pledge_level].present?
+      levels = @params[:pledge_level].to_s.split(',').filter_map { |v| Integer(v.strip, exception: false) }
+      return query.none if levels.empty?
+
+      conditions[:pledge_level] = levels
+    end
+
+    query.where(id: SolomonisExpedition.where(conditions).select(:party_id))
+  end
+
+  # Whether the raid filter is a Solomonis zone (looked up once per query).
+  def solomonis_zone_requested?
+    return @solomonis_zone_requested if defined?(@solomonis_zone_requested)
+
+    @solomonis_zone_requested = @params[:raid].present? && !!Raid.find_by(id: resolve_raid_id)&.solomonis_zone?
+  end
+
+  def solomonis_filter_requested?
+    @params[:raid].present? &&
+      (@params[:route_evoker].present? || @params[:pledge_level].present?)
   end
 
   # Filters by one or more difficulty tiers. Accepts a comma-separated list of
   # UUIDs or slugs in the `difficulty` param.
   def apply_difficulty_filter(query)
-    return query unless @params[:difficulty].present?
+    return query if @params[:difficulty].blank?
 
-    raw = @params[:difficulty].to_s.split(',').map(&:strip).reject(&:blank?)
+    raw = @params[:difficulty].to_s.split(',').map(&:strip).compact_blank
     return query if raw.empty?
 
     uuids, slugs = raw.partition { |v| v.match?(UUID_REGEX) }
@@ -97,7 +153,7 @@ class PartyQueryBuilder
     # 1. Public parties (visibility = 1)
     # 2. Crew-shared parties from other users (excludes own non-public parties)
     if @current_user&.crew
-      query.where(<<-SQL.squish, 1, @current_user.id, 'Crew', @current_user.crew.id)
+      query.where(<<~SQL.squish, 1, @current_user.id, 'Crew', @current_user.crew.id)
         visibility = ? OR (parties.user_id != ? AND parties.id IN (
           SELECT party_id FROM party_shares
           WHERE shareable_type = ? AND shareable_id = ?
@@ -105,7 +161,7 @@ class PartyQueryBuilder
       SQL
     else
       # User is not in a crew - only show public parties
-      query.where('visibility = ?', 1)
+      query.where(visibility: 1)
     end
   end
 
@@ -121,14 +177,14 @@ class PartyQueryBuilder
       auto_guard: build_option(@params[:auto_guard]),
       charge_attack: build_option(@params[:charge_attack]),
       solo: build_option(@params[:solo]),
-      boost_side: (@params[:boost_side] if @params[:boost_side].present?)
+      boost_side: @params[:boost_side].presence
     }.compact
   end
 
   # Parses the element parameter, supporting both single values and
   # comma-separated lists (e.g. "1,3" for multiple elements).
   def build_element_filter
-    return nil unless @params[:element].present?
+    return nil if @params[:element].blank?
 
     values = @params[:element].to_s.split(',').map(&:to_i)
     values.length == 1 ? values.first : values
@@ -137,10 +193,11 @@ class PartyQueryBuilder
   # Resolves the raid parameter to a UUID.
   # Accepts either a UUID directly or a slug (e.g. "proto-bahamut-hl").
   UUID_REGEX = /\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/i
+  private_constant :UUID_REGEX
 
   def resolve_raid_id
     value = @params[:raid]
-    return nil unless value.present?
+    return nil if value.blank?
     return value if value.match?(UUID_REGEX)
 
     Raid.find_by(slug: value)&.id
@@ -149,7 +206,8 @@ class PartyQueryBuilder
   # Returns a date range based on the 'recency' parameter.
   # If recency is not provided, returns nil so no date filter is applied.
   def build_date_range
-    return nil unless @params[:recency].present?
+    return nil if @params[:recency].blank?
+
     start_time = DateTime.current - @params[:recency].to_i.seconds
     start_time.beginning_of_day..DateTime.current
   end
@@ -174,7 +232,8 @@ class PartyQueryBuilder
     includes.split(',').each do |id|
       grid_table, object_table = grid_table_and_object_table(id)
       next unless grid_table && object_table
-      condition = <<-SQL.squish
+
+      condition = <<~SQL.squish
         EXISTS (
           SELECT 1 FROM #{grid_table}
           JOIN #{object_table} ON #{grid_table}.#{object_table.singularize}_id = #{object_table}.id
@@ -192,7 +251,8 @@ class PartyQueryBuilder
     excludes.split(',').each do |id|
       grid_table, object_table = grid_table_and_object_table(id)
       next unless grid_table && object_table
-      condition = <<-SQL.squish
+
+      condition = <<~SQL.squish
         NOT EXISTS (
           SELECT 1 FROM #{grid_table}
           JOIN #{object_table} ON #{grid_table}.#{object_table.singularize}_id = #{object_table}.id
@@ -213,7 +273,7 @@ class PartyQueryBuilder
 
   # Filters to parties that have a video_url set.
   def apply_has_video_filter(query)
-    return query unless @params[:has_video].present?
+    return query if @params[:has_video].blank?
 
     query.where.not(video_url: [nil, ''])
   end
@@ -221,7 +281,7 @@ class PartyQueryBuilder
   # Filters by boost_mod. When filtering for 'unboosted', also includes
   # parties with NULL boost_mod (incomplete summon setups).
   def apply_boost_mod_filter(query)
-    return query unless @params[:boost_mod].present?
+    return query if @params[:boost_mod].blank?
 
     if @params[:boost_mod] == 'unboosted'
       query.where(boost_mod: ['unboosted', nil])
@@ -257,7 +317,12 @@ class PartyQueryBuilder
   # @param query [ | ActiveRecord::QueryMethods::WhereChain] The current query.
   # @return [ActiveRecord::Relation] The query with count filters applied.
   def apply_count_filters(query)
-    if @options[:apply_defaults]
+    # Solomonis parties start with three weapons and one summon and unlock
+    # more during a run, so the usual minimums would hide most of them.
+    if @options[:apply_defaults] && solomonis_zone_requested?
+      query.where(weapons_count: 0..max_weapons, characters_count: 0..max_characters,
+                  summons_count: 0..max_summons)
+    elsif @options[:apply_defaults]
       query.where(
         weapons_count: default_weapons_count..max_weapons,
         characters_count: default_characters_count..max_characters,
@@ -302,7 +367,7 @@ class PartyQueryBuilder
     user_id = @current_user.id
 
     # Characters: every grid character must exist in user’s collection
-    query = query.where(<<-SQL.squish, user_id)
+    query = query.where(<<~SQL.squish, user_id)
       NOT EXISTS (
         SELECT 1 FROM grid_characters gc
         WHERE gc.party_id = parties.id
@@ -314,7 +379,7 @@ class PartyQueryBuilder
     SQL
 
     # Weapons: user must own >= the count used in the party per weapon_id
-    query = query.where(<<-SQL.squish, user_id)
+    query = query.where(<<~SQL.squish, user_id)
       NOT EXISTS (
         SELECT 1 FROM grid_weapons gw
         WHERE gw.party_id = parties.id
@@ -327,7 +392,7 @@ class PartyQueryBuilder
     SQL
 
     # Summons: same count-based logic
-    query = query.where(<<-SQL.squish, user_id)
+    query.where(<<~SQL.squish, user_id)
       NOT EXISTS (
         SELECT 1 FROM grid_summons gs
         WHERE gs.party_id = parties.id
@@ -339,8 +404,6 @@ class PartyQueryBuilder
         )
       )
     SQL
-
-    query
   end
 
   # Maps an ID’s first character to the corresponding grid table and object table names.
@@ -365,15 +428,16 @@ class PartyQueryBuilder
 
   # Default values and maximum limits for counts.
   def default_weapons_count
-    @options[:default_weapons_count] || 5
+    @options[:default_weapons_count] || Party::QUALITY_MIN_WEAPONS
   end
 
   def default_characters_count
-    @options[:default_characters_count] || 3
+    # Defaults to 0 so MC-only teams (no characters) appear in the Gallery.
+    @options[:default_characters_count] || 0
   end
 
   def default_summons_count
-    @options[:default_summons_count] || 2
+    @options[:default_summons_count] || Party::QUALITY_MIN_SUMMONS
   end
 
   def max_weapons
@@ -388,24 +452,9 @@ class PartyQueryBuilder
     @options[:max_summons] || 8
   end
 
-  # Excludes parties with low-quality default names (Untitled and its remixes).
+  # Excludes parties with default names (see Party::LOW_QUALITY_NAMES).
   def name_quality
-    low_quality = [
-      'Untitled',
-      'Remix of Untitled',
-      'Remix of Remix of Untitled',
-      'Remix of Remix of Remix of Untitled',
-      'Remix of Remix of Remix of Remix of Untitled',
-      'Remix of Remix of Remix of Remix of Remix of Untitled',
-      '無題',
-      '無題のリミックス',
-      '無題のリミックスのリミックス',
-      '無題のリミックスのリミックスのリミックス',
-      '無題のリミックスのリミックスのリミックスのリミックス',
-      '無題のリミックスのリミックスのリミックスのリミックスのリミックス'
-    ]
-    joined_names = low_quality.map { |name| "'#{name}'" }.join(',')
-    "name NOT IN (#{joined_names})"
+    Party.quality_name_sql
   end
 
   # Stub method for user quality filtering.
@@ -423,7 +472,7 @@ class PartyQueryBuilder
   # Stub method for privacy filtering.
   # Here we assume that if the current user is not an admin, only public parties (visibility = 1) are returned.
   def privacy
-    return nil if @current_user && @current_user.admin?
+    return nil if @current_user&.admin?
 
     'visibility = 1'
   end

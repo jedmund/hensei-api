@@ -2,19 +2,22 @@ require 'rails_helper'
 
 RSpec.describe CollectionJobAccessory, type: :model do
   describe 'associations' do
-    it { should belong_to(:user) }
-    it { should belong_to(:job_accessory) }
+    it { is_expected.to belong_to(:user) }
+    it { is_expected.to belong_to(:job_accessory) }
   end
 
   describe 'validations' do
+    subject(:collection_job_accessory) { build(:collection_job_accessory, user: user, job_accessory: job_accessory) }
+
     let(:user) { create(:user) }
     let(:job) { create(:job) }
     let(:job_accessory) { create(:job_accessory, job: job) }
 
-    subject { build(:collection_job_accessory, user: user, job_accessory: job_accessory) }
-
     describe 'uniqueness validation' do
-      it { should validate_uniqueness_of(:job_accessory_id).scoped_to(:user_id).ignoring_case_sensitivity.with_message('already exists in your collection') }
+      it do
+        expect(collection_job_accessory).to validate_uniqueness_of(:job_accessory_id).scoped_to(:user_id).ignoring_case_sensitivity
+                                                                                     .with_message('already exists in your collection')
+      end
     end
   end
 
@@ -30,15 +33,15 @@ RSpec.describe CollectionJobAccessory, type: :model do
 
     describe '.by_job' do
       it 'returns accessories for specified job' do
-        expect(CollectionJobAccessory.by_job(warrior_job.id)).to include(warrior_collection)
-        expect(CollectionJobAccessory.by_job(warrior_job.id)).not_to include(sage_collection)
+        expect(described_class.by_job(warrior_job.id)).to include(warrior_collection)
+        expect(described_class.by_job(warrior_job.id)).not_to include(sage_collection)
       end
     end
 
     describe '.by_job_accessory' do
       it 'returns collection entries for specified accessory' do
-        expect(CollectionJobAccessory.by_job_accessory(warrior_accessory.id)).to include(warrior_collection)
-        expect(CollectionJobAccessory.by_job_accessory(warrior_accessory.id)).not_to include(sage_collection)
+        expect(described_class.by_job_accessory(warrior_accessory.id)).to include(warrior_collection)
+        expect(described_class.by_job_accessory(warrior_accessory.id)).not_to include(sage_collection)
       end
     end
   end
@@ -57,13 +60,6 @@ RSpec.describe CollectionJobAccessory, type: :model do
         expect(collection_accessory.job_accessory).to be_present
         expect(collection_accessory.job_accessory.job).to be_present
       end
-    end
-  end
-
-  describe 'blueprint' do
-    it 'returns the correct blueprint class' do
-      collection_accessory = build(:collection_job_accessory)
-      expect(collection_accessory.blueprint).to eq(Api::V1::CollectionJobAccessoryBlueprint)
     end
   end
 end

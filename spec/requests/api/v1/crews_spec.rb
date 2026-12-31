@@ -20,10 +20,10 @@ RSpec.describe 'Api::V1::Crews', type: :request do
 
     context 'when user has no crew' do
       it 'creates a crew and makes user captain' do
-        expect {
+        expect do
           post '/api/v1/crews', params: valid_params, headers: auth_headers
-        }.to change(Crew, :count).by(1)
-          .and change(CrewMembership, :count).by(1)
+        end.to change(Crew, :count).by(1)
+                                   .and change(CrewMembership, :count).by(1)
 
         expect(response).to have_http_status(:created)
         json = response.parsed_body
@@ -35,10 +35,10 @@ RSpec.describe 'Api::V1::Crews', type: :request do
       end
 
       it 'returns validation error for missing name' do
-        expect {
+        expect do
           post '/api/v1/crews', params: { crew: { name: '' } }, headers: auth_headers
-        }.not_to change(Crew, :count)
-        expect(response).to have_http_status(:unprocessable_entity)
+        end.not_to change(Crew, :count)
+        expect(response).to have_http_status(:unprocessable_content)
       end
     end
 
@@ -50,7 +50,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
 
       it 'returns error' do
         post '/api/v1/crews', params: valid_params, headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         json = response.parsed_body
         expect(json['code']).to eq('already_in_crew')
       end
@@ -67,7 +67,8 @@ RSpec.describe 'Api::V1::Crews', type: :request do
   describe 'GET /api/v1/crew' do
     context 'when user has a crew' do
       let(:crew) { create(:crew, name: 'My Crew') }
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+
+      before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
       it 'returns the crew' do
         get '/api/v1/crew', headers: auth_headers
@@ -89,7 +90,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     let(:crew) { create(:crew, name: 'Original Name') }
 
     context 'as captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
       it 'updates the crew' do
         put '/api/v1/crew', params: { crew: { name: 'New Name' } }, headers: auth_headers
@@ -100,7 +101,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     end
 
     context 'as vice captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :vice_captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :vice_captain) }
 
       it 'updates the crew' do
         put '/api/v1/crew', params: { crew: { description: 'Updated' } }, headers: auth_headers
@@ -110,7 +111,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      before { create(:crew_membership, crew: crew, user: user, role: :member) }
 
       it 'returns unauthorized' do
         put '/api/v1/crew', params: { crew: { name: 'New Name' } }, headers: auth_headers
@@ -121,9 +122,14 @@ RSpec.describe 'Api::V1::Crews', type: :request do
 
   describe 'GET /api/v1/crew/members' do
     let(:crew) { create(:crew) }
-    let!(:captain_membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
-    let!(:member1) { create(:crew_membership, crew: crew, role: :member) }
-    let!(:member2) { create(:crew_membership, crew: crew, role: :vice_captain) }
+    let(:member1) { create(:crew_membership, crew: crew, role: :member) }
+
+    before do
+      create(:crew_membership, crew: crew, user: user, role: :captain)
+      member1
+      create(:crew_membership, crew: crew, role: :vice_captain)
+    end
+
     context 'with default filter (active)' do
       it 'returns all active crew members' do
         get '/api/v1/crew/members', headers: auth_headers
@@ -155,7 +161,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     end
 
     context 'with filter=phantom' do
-      let!(:phantom1) { create(:phantom_player, crew: crew, name: 'Phantom A') }
+      before { create(:phantom_player, crew: crew, name: 'Phantom A') }
 
       it 'returns only phantom players' do
         get '/api/v1/crew/members', params: { filter: 'phantom' }, headers: auth_headers
@@ -168,9 +174,10 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     end
 
     context 'with filter=all' do
-      let!(:phantom1) { create(:phantom_player, crew: crew, name: 'Phantom A') }
-
-      before { member1.retire! }
+      before do
+        create(:phantom_player, crew: crew, name: 'Phantom A')
+        member1.retire!
+      end
 
       it 'returns all members and phantoms' do
         get '/api/v1/crew/members', params: { filter: 'all' }, headers: auth_headers
@@ -208,11 +215,11 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     end
 
     context 'as captain' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+      before { create(:crew_membership, crew: crew, user: user, role: :captain) }
 
       it 'returns error' do
         post '/api/v1/crew/leave', headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         json = response.parsed_body
         expect(json['code']).to eq('captain_cannot_leave')
       end
@@ -221,7 +228,7 @@ RSpec.describe 'Api::V1::Crews', type: :request do
     context 'when not in a crew' do
       it 'returns error' do
         post '/api/v1/crew/leave', headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         json = response.parsed_body
         expect(json['code']).to eq('not_in_crew')
       end

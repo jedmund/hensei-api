@@ -3,6 +3,12 @@
 module Api
   module V1
     class WeaponSeriesController < Api::V1::ApiController
+      # What create and update accept; the admin schema publishes it
+      PERMITTED = [
+        :name_en, :name_jp, :slug, :order, :extra, :element_changeable, :has_weapon_keys,
+        :has_awakening, :augment_type, :num_weapon_keys, { key_slot_min_uncaps: [] }
+      ].freeze
+
       before_action :set_weapon_series, only: %i[show update destroy]
       before_action :ensure_editor_role, only: %i[create update destroy]
 
@@ -41,9 +47,9 @@ module Api
       def destroy
         if @weapon_series.weapons.exists?
           render json: ErrorBlueprint.render(nil, error: {
-            message: 'Cannot delete series with associated weapons',
-            code: 'has_dependencies'
-          }), status: :unprocessable_entity
+                                               message: 'Cannot delete series with associated weapons',
+                                               code: 'has_dependencies'
+                                             }), status: :unprocessable_content
         else
           @weapon_series.destroy!
           head :no_content
@@ -54,15 +60,11 @@ module Api
 
       def set_weapon_series
         # Support lookup by slug or UUID
-        @weapon_series = WeaponSeries.find_by(slug: params[:id]) || WeaponSeries.find(params[:id])
+        @weapon_series = WeaponSeries.find_by(slug: params[:id]) || WeaponSeries.find(params.expect(:id))
       end
 
       def weapon_series_params
-        params.require(:weapon_series).permit(
-          :name_en, :name_jp, :slug, :order,
-          :extra, :element_changeable, :has_weapon_keys,
-          :has_awakening, :augment_type, :num_weapon_keys
-        )
+        params.expect(weapon_series: [*PERMITTED])
       end
     end
   end

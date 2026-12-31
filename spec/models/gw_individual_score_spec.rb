@@ -4,7 +4,9 @@ RSpec.describe GwIndividualScore, type: :model do
   describe 'associations' do
     it { is_expected.to belong_to(:crew_gw_participation) }
     it { is_expected.to belong_to(:crew_membership).optional }
-    it { is_expected.to belong_to(:recorded_by).class_name('User') }
+    # Optional so a recorder can delete their account; still required on create.
+    it { is_expected.to belong_to(:recorded_by).class_name('User').without_validating_presence }
+    it { is_expected.to validate_presence_of(:recorded_by).on(:create) }
   end
 
   describe 'validations' do
@@ -14,7 +16,8 @@ RSpec.describe GwIndividualScore, type: :model do
     describe 'round uniqueness per player' do
       let!(:participation) { create(:crew_gw_participation) }
       let!(:membership) { create(:crew_membership, crew: participation.crew) }
-      let!(:existing_score) do
+
+      before do
         create(:gw_individual_score,
                crew_gw_participation: participation,
                crew_membership: membership,
@@ -51,7 +54,7 @@ RSpec.describe GwIndividualScore, type: :model do
 
   describe 'round enum' do
     it 'has expected round values' do
-      expect(GwIndividualScore.rounds.keys).to contain_exactly(
+      expect(described_class.rounds.keys).to contain_exactly(
         'preliminaries', 'interlude', 'finals_day_1', 'finals_day_2', 'finals_day_3', 'finals_day_4'
       )
     end

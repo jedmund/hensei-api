@@ -14,9 +14,9 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
   describe 'POST /api/v1/gw_events/:id/participations' do
     context 'as crew officer' do
       it 'joins the crew to an event' do
-        expect {
+        expect do
           post "/api/v1/gw_events/#{gw_event.id}/participations", headers: auth_headers
-        }.to change(CrewGwParticipation, :count).by(1)
+        end.to change(CrewGwParticipation, :count).by(1)
 
         expect(response).to have_http_status(:created)
         json = response.parsed_body
@@ -24,12 +24,12 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
       end
 
       it 'returns error if already participating' do
-        create(:crew_gw_participation, crew: crew, gw_event: gw_event)
+        create(:crew_gw_participation, crew: crew, event: gw_event)
 
-        expect {
+        expect do
           post "/api/v1/gw_events/#{gw_event.id}/participations", headers: auth_headers
-        }.not_to change(CrewGwParticipation, :count)
-        expect(response).to have_http_status(:unprocessable_entity)
+        end.not_to change(CrewGwParticipation, :count)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body['errors']).to be_present
       end
     end
@@ -38,9 +38,9 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
       let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           post "/api/v1/gw_events/#{gw_event.id}/participations", headers: auth_headers
-        }.not_to change(CrewGwParticipation, :count)
+        end.not_to change(CrewGwParticipation, :count)
         expect(response).to have_http_status(:unauthorized)
       end
     end
@@ -48,9 +48,9 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
     context 'without a crew' do
       let!(:membership) { nil }
 
-      it 'returns unprocessable_entity' do
+      it 'returns unprocessable_content' do
         post "/api/v1/gw_events/#{gw_event.id}/participations", headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         json = response.parsed_body
         expect(json['code']).to eq('not_in_crew')
       end
@@ -58,32 +58,36 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
   end
 
   describe 'GET /api/v1/crew/gw_participations' do
-    let!(:participation1) { create(:crew_gw_participation, crew: crew) }
-    let!(:participation2) { create(:crew_gw_participation, crew: crew) }
-    let!(:other_participation) { create(:crew_gw_participation) }
+    context 'with participations in the crew and another crew' do
+      before do
+        create(:crew_gw_participation, crew: crew)
+        create(:crew_gw_participation, crew: crew)
+        create(:crew_gw_participation)
+      end
 
-    it 'returns crew participations' do
-      get '/api/v1/crew/gw_participations', headers: auth_headers
-      expect(response).to have_http_status(:ok)
-      json = response.parsed_body
-      expect(json['crew_gw_participations'].length).to eq(2)
+      it 'returns crew participations' do
+        get '/api/v1/crew/gw_participations', headers: auth_headers
+        expect(response).to have_http_status(:ok)
+        json = response.parsed_body
+        expect(json['crew_gw_participations'].length).to eq(2)
+      end
     end
 
     context 'without a crew' do
       let!(:membership) { nil }
-      let!(:participation1) { nil }
-      let!(:participation2) { nil }
 
-      it 'returns unprocessable_entity' do
+      before { create(:crew_gw_participation) }
+
+      it 'returns unprocessable_content' do
         get '/api/v1/crew/gw_participations', headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body['code']).to eq('not_in_crew')
       end
     end
   end
 
   describe 'GET /api/v1/crew/gw_participations/:id' do
-    let!(:participation) { create(:crew_gw_participation, crew: crew, gw_event: gw_event) }
+    let!(:participation) { create(:crew_gw_participation, crew: crew, event: gw_event) }
 
     it 'returns the participation' do
       get "/api/v1/crew/gw_participations/#{participation.id}", headers: auth_headers
@@ -101,7 +105,7 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
 
   describe 'GET /api/v1/crew/gw_participations/by_event/:event_id' do
     context 'when participating in the event' do
-      let!(:participation) { create(:crew_gw_participation, crew: crew, gw_event: gw_event) }
+      let!(:participation) { create(:crew_gw_participation, crew: crew, event: gw_event) }
 
       it 'returns the event and participation by event ID' do
         get "/api/v1/crew/gw_participations/by_event/#{gw_event.id}", headers: auth_headers
@@ -123,7 +127,7 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
       it 'includes members who were active during the event' do
         get "/api/v1/crew/gw_participations/by_event/#{gw_event.id}", headers: auth_headers
         json = response.parsed_body
-        member_ids = json['members_during_event'].map { |m| m['id'] }
+        member_ids = json['members_during_event'].pluck('id')
         expect(member_ids).to include(membership.id)
       end
     end
@@ -151,16 +155,16 @@ RSpec.describe 'Api::V1::CrewGwParticipations', type: :request do
     context 'without a crew' do
       let!(:membership) { nil }
 
-      it 'returns unprocessable_entity' do
+      it 'returns unprocessable_content' do
         get "/api/v1/crew/gw_participations/by_event/#{gw_event.id}", headers: auth_headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body['code']).to eq('not_in_crew')
       end
     end
   end
 
   describe 'PUT /api/v1/crew/gw_participations/:id' do
-    let!(:participation) { create(:crew_gw_participation, crew: crew, gw_event: gw_event) }
+    let!(:participation) { create(:crew_gw_participation, crew: crew, event: gw_event) }
 
     context 'as officer' do
       it 'updates rankings' do

@@ -13,11 +13,14 @@ RSpec.describe 'Collection Summons API', type: :request do
   let(:summon) { create(:summon) }
 
   describe 'GET /api/v1/users/:user_id/collection/summons' do
-    let(:summon1) { create(:summon) }
-    let(:summon2) { create(:summon) }
-    let!(:collection_summon1) { create(:collection_summon, user: user, summon: summon1, uncap_level: 5) }
-    let!(:collection_summon2) { create(:collection_summon, user: user, summon: summon2, uncap_level: 3) }
-    let!(:other_user_summon) { create(:collection_summon, user: other_user) }
+    let(:first_summon) { create(:summon) }
+    let(:second_summon) { create(:summon) }
+
+    before do
+      create(:collection_summon, user: user, summon: first_summon, uncap_level: 5)
+      create(:collection_summon, user: user, summon: second_summon, uncap_level: 3)
+      create(:collection_summon, user: other_user)
+    end
 
     it 'returns the current user\'s collection summons' do
       get "/api/v1/users/#{user.id}/collection/summons", headers: headers
@@ -38,32 +41,33 @@ RSpec.describe 'Collection Summons API', type: :request do
     end
 
     it 'supports filtering by summon' do
-      get "/api/v1/users/#{user.id}/collection/summons", params: { summon_id: summon1.id }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/summons", params: { summon_id: first_summon.id }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       summons = json['summons']
       expect(summons.length).to eq(1)
-      expect(summons.first['summon']['id']).to eq(summon1.id)
+      expect(summons.first['summon']['id']).to eq(first_summon.id)
     end
 
     it 'supports filtering by both element and rarity' do
-      fire_ssr = create(:summon, element: 0, rarity: 4)
-      water_ssr = create(:summon, element: 1, rarity: 4)
-      fire_sr = create(:summon, element: 0, rarity: 3)
+      # The other collection summons are Fire SSRs (the factory's)
+      dark_sr = create(:summon, element: 6, rarity: 2)
+      water_sr = create(:summon, element: 2, rarity: 2)
+      dark_ssr = create(:summon, element: 6, rarity: 3)
 
-      create(:collection_summon, user: user, summon: fire_ssr)
-      create(:collection_summon, user: user, summon: water_ssr)
-      create(:collection_summon, user: user, summon: fire_sr)
+      create(:collection_summon, user: user, summon: dark_sr)
+      create(:collection_summon, user: user, summon: water_sr)
+      create(:collection_summon, user: user, summon: dark_ssr)
 
-      get "/api/v1/users/#{user.id}/collection/summons", params: { element: 0, rarity: 4 }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/summons", params: { element: 6, rarity: 2 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       summons = json['summons']
       expect(summons.length).to eq(1)
-      expect(summons.first['summon']['element']).to eq(0)
-      expect(summons.first['summon']['rarity']).to eq(4)
+      expect(summons.first['summon']['element']).to eq(6)
+      expect(summons.first['summon']['rarity']).to eq(2)
     end
 
     it 'returns forbidden for private collection without authentication' do
@@ -86,14 +90,14 @@ RSpec.describe 'Collection Summons API', type: :request do
             headers: headers
 
         expect(response).to have_http_status(:ok)
-        ids = response.parsed_body['summons'].map { |s| s['id'] }
+        ids = response.parsed_body['summons'].pluck('id')
         expect(ids).to include(eligible_cs.id)
         expect(ids).not_to include(ineligible_cs.id)
       end
 
       it 'ignores the filter when unset' do
         get "/api/v1/users/#{user.id}/collection/summons", headers: headers
-        ids = response.parsed_body['summons'].map { |s| s['id'] }
+        ids = response.parsed_body['summons'].pluck('id')
         expect(ids).to include(eligible_cs.id, ineligible_cs.id)
       end
     end
@@ -110,7 +114,7 @@ RSpec.describe 'Collection Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).to include(unowned_smn1.id, unowned_smn2.id)
       expect(returned_ids).not_to include(owned_smn.id)
     end
@@ -125,7 +129,7 @@ RSpec.describe 'Collection Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).not_to include(owned_smn.id)
       expect(json['meta']['count']).to eq(0)
     end
@@ -139,7 +143,7 @@ RSpec.describe 'Collection Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).to include(unowned_smn.id)
       expect(returned_ids).not_to include(owned_smn.id)
     end
@@ -153,21 +157,21 @@ RSpec.describe 'Collection Summons API', type: :request do
     end
 
     it 'filters by element in unowned mode' do
-      fire_smn = create(:summon, element: 0)
-      water_smn = create(:summon, element: 1)
-      owned_fire_smn = create(:summon, element: 0)
+      fire_smn = create(:summon, element: 1)
+      water_smn = create(:summon, element: 2)
+      owned_fire_smn = create(:summon, element: 1)
       create(:collection_summon, user: user, summon: owned_fire_smn)
 
       get "/api/v1/users/#{user.id}/collection/summons",
-          params: { unowned: true, element: 0 }, headers: headers
+          params: { unowned: true, element: 1 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).to include(fire_smn.id)
       expect(returned_ids).not_to include(water_smn.id)
       expect(returned_ids).not_to include(owned_fire_smn.id)
-      expect(json['summons'].all? { |s| s['element'] == 0 }).to be true
+      expect(json['summons'].all? { |s| s['element'] == 1 }).to be true
     end
 
     it 'searches by name in unowned mode' do
@@ -179,7 +183,7 @@ RSpec.describe 'Collection Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).to include(matching_smn.id)
       expect(returned_ids).not_to include(other_smn.id)
     end
@@ -193,7 +197,7 @@ RSpec.describe 'Collection Summons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['summons'].map { |s| s['id'] }
+      returned_ids = json['summons'].pluck('id')
       expect(returned_ids).not_to include(owned_smn.id)
       expect(json['meta']['count']).to eq(0)
     end
@@ -264,11 +268,11 @@ RSpec.describe 'Collection Summons API', type: :request do
         collection_summon: { uncap_level: 3, transcendence_step: 5 }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/summons', params: invalid_attributes.to_json, headers: headers
-      }.not_to change(CollectionSummon, :count)
+      end.not_to change(CollectionSummon, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('requires uncap level 5')
     end
@@ -306,15 +310,15 @@ RSpec.describe 'Collection Summons API', type: :request do
     it 'returns error with invalid transcendence' do
       invalid_attributes = {
         collection_summon: {
-          uncap_level: 3,  # Keep it at 3
-          transcendence_step: 5  # Invalid: requires uncap level 5
+          uncap_level: 3, # Keep it at 3
+          transcendence_step: 5 # Invalid: requires uncap level 5
         }
       }
 
       put "/api/v1/collection/summons/#{collection_summon.id}",
           params: invalid_attributes.to_json, headers: headers
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       expect(collection_summon.reload.transcendence_step).not_to eq(5)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('requires uncap level 5')

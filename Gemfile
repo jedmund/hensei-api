@@ -4,10 +4,9 @@ ruby '3.4.4'
 gem 'bootsnap'
 gem 'rack-cors'
 gem 'rails'
-gem 'sprockets-rails'
 
 # A Ruby Web Server Built For Concurrency
-gem 'puma'
+gem 'puma', '~> 8.0'
 
 # Pg is the Ruby interface to the PostgreSQL RDBMS
 gem 'pg'
@@ -34,7 +33,9 @@ gem 'responders'
 # Parse emoji to strings
 gem 'gemoji-parser'
 
-# Mini replacement for RMagick
+# Image format and dimensions from file headers, for upload checks (no ImageMagick needed)
+gem 'fastimage', '~> 2.4'
+# Converts images in rake tasks run locally (events:fetch_series_images)
 gem 'mini_magick'
 
 # An awesome replacement for acts_as_nested_set and better_nested_set.
@@ -56,10 +57,12 @@ gem 'pg_search'
 gem 'redis'
 
 # Simple, efficient background processing for Ruby
-gem 'sidekiq'
+gem 'sidekiq', '~> 8.1'
+# Runs the recurring jobs under :scheduler: in config/sidekiq.yml
+gem 'sidekiq-scheduler', '~> 6.0'
 
 # Pagination library
-gem 'will_paginate', '~> 3.3'
+gem 'will_paginate', '~> 4.0'
 
 # Migrate and update data alongside your database structure.
 gem 'data_migrate'
@@ -69,6 +72,9 @@ gem 'amoeba'
 
 # Makes http fun again!
 gem 'httparty'
+
+# Verifies the ID tokens Google and Apple issue for social login
+gem 'jwt', '~> 3.3'
 
 # StringScanner provides for lexical scanning operations on a String.
 gem 'strscan'
@@ -82,6 +88,7 @@ gem 'parallel'
 # The Sentry SDK for Rails
 gem 'sentry-rails'
 gem 'sentry-ruby'
+gem 'sentry-sidekiq'
 gem 'stackprof'
 
 # Loaded in all environments: the granblue parsers call `ap` in debug/error
@@ -94,6 +101,8 @@ group :doc do
 end
 
 group :development, :test do
+  gem 'brakeman', require: false
+  gem 'bundler-audit', require: false
   gem 'dotenv-rails'
   gem 'prosopite'
   gem 'pry'
@@ -111,7 +120,11 @@ end
 
 group :tools do
   gem 'rubocop'
+  gem 'rubocop-factory_bot'
   gem 'rubocop-performance'
+  gem 'rubocop-rails'
+  gem 'rubocop-rspec'
+  gem 'rubocop-rspec_rails'
   gem 'squasher', '>= 0.6.0'
 end
 
@@ -124,4 +137,7 @@ group :test do
   gem 'rspec'
   gem 'shoulda-matchers'
   gem 'simplecov', require: false
+  gem 'webmock', require: false
 end
+
+gem "rack-attack", "~> 6.8"

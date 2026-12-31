@@ -35,7 +35,7 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
     end
 
     it 'handles values with equals signs' do
-      text = "|link = http://example.com?a=1&b=2"
+      text = '|link = http://example.com?a=1&b=2'
       result = described_class.parse_wiki_text(text)
       expect(result['link']).to eq('http://example.com?a=1&b=2')
     end
@@ -140,40 +140,37 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
     end
   end
 
-  describe '.gacha_available_from_obtain' do
-    it 'returns true for gacha indicators' do
-      expect(described_class.gacha_available_from_obtain('premium', '')).to be true
-      expect(described_class.gacha_available_from_obtain('flash', '')).to be true
+  describe '.rarity_from' do
+    it 'reads the wiki rarity regardless of case' do
+      expect(described_class.rarity_from('sr', '1030000100')).to eq(2)
+      expect(described_class.rarity_from(' SSR ', '1040000100')).to eq(3)
+      expect(described_class.rarity_from('r', '1020000100')).to eq(1)
     end
 
-    it 'returns false for non-gacha indicators' do
-      expect(described_class.gacha_available_from_obtain('event', '')).to be false
-      expect(described_class.gacha_available_from_obtain('story', '')).to be false
-    end
-
-    it 'returns false for blank obtain' do
-      expect(described_class.gacha_available_from_obtain('', '')).to be false
+    it 'falls back to the rarity digit in the granblue id' do
+      expect(described_class.rarity_from(nil, '1030004400')).to eq(2)
+      expect(described_class.rarity_from('', '2020028000')).to eq(1)
+      expect(described_class.rarity_from(nil, '3040054000')).to eq(3)
+      expect(described_class.rarity_from(nil, nil)).to be_nil
     end
   end
 
-  describe '.character_promotions_from_obtain' do
-    it 'returns seasonal promotion for seasonal series' do
-      result = described_class.character_promotions_from_obtain('premium', 'summer')
-      expect(result).to eq([7]) # Summer seasonal promotion
+  describe '.parse_weapon rarity and max level' do
+    it 'parses a lowercase SR weapon as SR with an SR max level' do
+      result = described_class.parse_weapon("|id=1030605500\n|rarity=sr\n|evo_base=3\n|evo_max=3")
+      expect(result).to include(rarity: 2, max_level: 75)
     end
 
-    it 'returns standard promotions for non-seasonal' do
-      result = described_class.character_promotions_from_obtain('premium', 'grand')
-      expect(result).to eq([1, 4, 5]) # Premium, Flash, Legend
+    it 'parses an R weapon as R' do
+      result = described_class.parse_weapon("|id=1020102100\n|rarity=r\n|evo_max=3")
+      expect(result).to include(rarity: 1, max_level: 50)
     end
+  end
 
-    it 'adds classic pool when explicitly mentioned' do
-      result = described_class.character_promotions_from_obtain('premium,classic', '')
-      expect(result).to include(2)
-    end
-
-    it 'returns empty for non-gacha' do
-      expect(described_class.character_promotions_from_obtain('event', '')).to eq([])
+  describe '.parse_summon rarity and max level' do
+    it 'parses a lowercase SR summon as SR with an SR max level' do
+      result = described_class.parse_summon("|id=2030009000\n|rarity=sr")
+      expect(result).to include(rarity: 2, max_level: 75)
     end
   end
 
@@ -184,6 +181,14 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
 
     it 'returns 75 for SR weapons' do
       expect(described_class.calculate_weapon_max_level(2, false, false, false)).to eq(75)
+    end
+
+    it 'returns 120 for FLB SR weapons' do
+      expect(described_class.calculate_weapon_max_level(2, true, false, false)).to eq(120)
+    end
+
+    it 'returns nil when the rarity is unknown' do
+      expect(described_class.calculate_weapon_max_level(nil, false, false, false)).to be_nil
     end
 
     it 'returns 100 for base SSR weapons' do
@@ -204,12 +209,16 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
   end
 
   describe '.calculate_summon_max_level' do
-    it 'returns 30 for R summons' do
-      expect(described_class.calculate_summon_max_level(1, false, false, false)).to eq(30)
+    it 'returns 50 for R summons' do
+      expect(described_class.calculate_summon_max_level(1, false, false, false)).to eq(50)
     end
 
-    it 'returns 60 for SR summons' do
-      expect(described_class.calculate_summon_max_level(2, false, false, false)).to eq(60)
+    it 'returns 75 for SR summons' do
+      expect(described_class.calculate_summon_max_level(2, false, false, false)).to eq(75)
+    end
+
+    it 'returns nil when the rarity is unknown' do
+      expect(described_class.calculate_summon_max_level(nil, false, false, false)).to be_nil
     end
 
     it 'returns 100 for base SSR summons' do
@@ -223,7 +232,7 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
 
   describe '.find_weapon_series_by_name' do
     it 'converts name to slug and queries WeaponSeries' do
-      series = double('WeaponSeries', id: 42)
+      series = instance_double(WeaponSeries, id: 42)
       allow(WeaponSeries).to receive(:find_by).with(slug: 'revenant').and_return(series)
 
       result = described_class.find_weapon_series_by_name('Revenant Weapons')
@@ -268,6 +277,69 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
         expect(result[:transcendence]).to be false
       end
     end
+
+    it 'classifies the story uncap type as three base stars followed by FLB and ULB' do
+      wiki_text = <<~WIKI
+        |name = Katalina
+        |rarity = SR
+        |uncap_type = story
+        |max_evo = 5
+        |5star_date = 2019-08-22
+      WIKI
+
+      result = described_class.parse_character(wiki_text)
+
+      aggregate_failures do
+        expect(result[:flb]).to be true
+        expect(result[:special]).to be true
+        expect(result[:ulb]).to be true
+        expect(result[:transcendence]).to be false
+        expect(result[:ulb_date]).to eq(Date.new(2019, 8, 22))
+        expect(result).not_to have_key(:flb_date)
+        expect(result).not_to have_key(:transcendence_date)
+      end
+    end
+
+    it 'accepts the legacy six-star date shape for a story ULB character' do
+      wiki_text = <<~WIKI
+        |name = Katalina
+        |rarity = SR
+        |uncap_type = story
+        |max_evo = 6
+        |5star_date = 2019-08-22
+        |6star_date = 2026-08-01
+      WIKI
+
+      result = described_class.parse_character(wiki_text)
+
+      aggregate_failures do
+        expect(result[:special]).to be true
+        expect(result[:ulb]).to be true
+        expect(result[:transcendence]).to be false
+        expect(result[:flb_date]).to eq(Date.new(2019, 8, 22))
+        expect(result[:ulb_date]).to eq(Date.new(2026, 8, 1))
+        expect(result).not_to have_key(:transcendence_date)
+      end
+    end
+
+    it 'keeps an SSR max_evo 6 character on the transcendence progression' do
+      wiki_text = <<~WIKI
+        |name = Threo
+        |rarity = SSR
+        |max_evo = 6
+        |6star_date = 2020-12-21
+      WIKI
+
+      result = described_class.parse_character(wiki_text)
+
+      aggregate_failures do
+        expect(result[:special]).to be false
+        expect(result[:ulb]).to be false
+        expect(result[:transcendence]).to be true
+        expect(result[:transcendence_date]).to eq(Date.new(2020, 12, 21))
+        expect(result).not_to have_key(:ulb_date)
+      end
+    end
   end
 
   describe '.parse_weapon' do
@@ -282,7 +354,7 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
     end
 
     it 'parses weapon uncap status' do
-      wiki_text = "|name = Sword\n|evo_max = 6"
+      wiki_text = "|name = Sword\n|rarity = ssr\n|evo_max = 6"
       result = described_class.parse_weapon(wiki_text)
 
       aggregate_failures do

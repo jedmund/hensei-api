@@ -1,0 +1,68 @@
+{
+  "format": 2,
+  "versions": [],
+  "effects": [],
+  "data": [],
+  "ops": [
+    {
+      "op": "remove_row",
+      "section": "effects",
+      "weapon": "1040029800",
+      "skill": "Doomfire's Vitiation",
+      "ordinal": 0,
+      "modifier": "Doomfire's Vitiation",
+      "boost_type": "atk",
+      "condition": {},
+      "reason": "Replaced by the Vitiation family row in _canonical.json, which covers every element's copy",
+      "edited_at": "2026-11-03T23:00:00Z"
+    },
+    {
+      "op": "remove_row",
+      "section": "effects",
+      "weapon": "1040029800",
+      "skill": "Doomfire's Vitiation",
+      "ordinal": 0,
+      "modifier": "Doomfire's Vitiation",
+      "boost_type": "dmg_cap_sp",
+      "condition": {},
+      "reason": "Replaced by the Vitiation family row in _canonical.json, which covers every element's copy",
+      "edited_at": "2026-11-03T23:00:00Z"
+    },
+    {
+      "op": "remove_row",
+      "section": "effects",
+      "weapon": "1040818600",
+      "skill": "Allowater's Guile",
+      "ordinal": 0,
+      "modifier": "Allowater's Guile",
+      "boost_type": "skill_amp",
+      "condition": {},
+      "reason": "Replaced by the Guile family row in _canonical.json, which covers every element's copy",
+      "edited_at": "2026-11-03T23:00:00Z"
+    },
+    {
+      "op": "remove_row",
+      "section": "effects",
+      "weapon": "1040818600",
+      "skill": "Allowater's Vitiation",
+      "ordinal": 0,
+      "modifier": "Allowater's Vitiation",
+      "boost_type": "atk",
+      "condition": {},
+      "reason": "Replaced by the Vitiation family row in _canonical.json, which covers every element's copy",
+      "edited_at": "2026-11-03T23:00:00Z"
+    },
+    {
+      "op": "remove_row",
+      "section": "effects",
+      "weapon": "1040818600",
+      "skill": "Allowater's Vitiation",
+      "ordinal": 0,
+      "modifier": "Allowater's Vitiation",
+      "boost_type": "dmg_cap_sp",
+      "condition": {},
+      "reason": "Replaced by the Vitiation family row in _canonical.json, which covers every element's copy",
+      "edited_at": "2026-11-03T23:00:00Z"
+    }
+  ]
+}

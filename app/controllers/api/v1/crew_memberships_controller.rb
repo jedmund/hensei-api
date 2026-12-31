@@ -10,17 +10,19 @@ module Api
       before_action :set_crew_from_user, only: %i[gw_scores]
       before_action :set_membership, only: %i[update destroy promote demote]
       before_action :set_membership_for_scores, only: %i[gw_scores]
-      before_action :authorize_crew_officer!, only: %i[destroy history]
+      # update narrows vice captains to their own joined_at; captains may change the rest.
+      before_action :authorize_crew_officer!, only: %i[update destroy history]
       before_action :authorize_crew_captain!, only: %i[promote demote]
-      before_action :authorize_membership_update!, only: %i[update]
       before_action :authorize_crew_member!, only: %i[gw_scores]
 
       # PUT /crews/:crew_id/memberships/:id
       def update
         allowed_params = if current_user.crew_captain?
                            membership_params
-                         else
+                         elsif @membership.user_id == current_user.id
                            membership_params.slice(:joined_at)
+                         else
+                           return render_unauthorized_response
                          end
 
         if @membership.update(allowed_params)
@@ -73,24 +75,24 @@ module Api
         membership_ids = all_memberships.pluck(:id)
 
         # Get all crew GW events to identify gaps
-        all_crew_events = @crew.crew_gw_participations
-                               .joins(:gw_event)
-                               .order('gw_events.event_number DESC')
-                               .pluck('gw_events.id, gw_events.event_number, gw_events.element, gw_events.start_date, gw_events.end_date')
+        all_crew_events = Event.joins(:crew_gw_participations)
+                               .where(crew_gw_participations: { crew_id: @crew.id })
+                               .order(event_number: :desc)
 
         # Get scores across all membership periods
         scores_by_event = GwIndividualScore
-                          .joins(crew_gw_participation: :gw_event)
+                          .joins(crew_gw_participation: :event)
                           .where(crew_membership_id: membership_ids)
-                          .group('gw_events.id')
-                          .pluck('gw_events.id, SUM(gw_individual_scores.score)')
+                          .group('events.id')
+                          .pluck('events.id, SUM(gw_individual_scores.score)')
                           .to_h
 
         # Build event scores with gap markers
-        event_scores = all_crew_events.map do |event_id, event_number, element, start_date, end_date|
-          score = scores_by_event[event_id]
+        event_scores = all_crew_events.map do |event|
+          score = scores_by_event[event.id]
           {
-            gw_event: { id: event_id, event_number: event_number, element: element, start_date: start_date, end_date: end_date },
+            # The blueprint adds advantage_element, the element crew pages show
+            gw_event: GwEventBlueprint.render_as_hash(event),
             total_score: score&.to_i,
             in_crew: score.present?
           }
@@ -114,7 +116,7 @@ module Api
       private
 
       def set_crew
-        @crew = Crew.find(params[:crew_id])
+        @crew = Crew.find(params.expect(:crew_id))
       end
 
       def set_crew_from_user
@@ -123,26 +125,17 @@ module Api
       end
 
       def set_membership
-        @membership = @crew.crew_memberships.find(params[:id])
+        @membership = @crew.crew_memberships.find(params.expect(:id))
       end
 
       def set_membership_for_scores
         # Try to find by username first, then fall back to ID
-        @membership = @crew.crew_memberships.joins(:user).find_by(users: { username: params[:id] }) ||
-                      @crew.crew_memberships.find(params[:id])
+        @membership = @crew.crew_memberships.joins(:user).merge(User.with_username(params[:id])).first ||
+                      @crew.crew_memberships.find(params.expect(:id))
       end
 
       def membership_params
-        params.require(:membership).permit(:role, :joined_at, :retired, :retired_at)
-      end
-
-      def authorize_membership_update!
-        # Officers can update any membership's joined_at
-        # Captains can update anything
-        return if current_user.crew_captain?
-        return if current_user.crew_officer?
-
-        raise Api::V1::UnauthorizedError
+        params.expect(membership: %i[role joined_at retired retired_at])
       end
     end
   end

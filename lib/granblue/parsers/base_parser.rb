@@ -89,7 +89,7 @@ module Granblue
         @entity.wiki_en = redirect
         return unless @entity.save!
 
-        ap "Saved new wiki_en value: #{redirect}" if @debug
+        Rails.logger.info "Saved new wiki_en value: #{redirect}" if @debug
         redirect
       end
 
@@ -98,10 +98,13 @@ module Granblue
       end
 
       def handle_fetch_success(response, save)
+        # use_local re-parses the stored text; only a real fetch gets a new date.
+        fetched = !(@use_local && @entity.wiki_raw.present?)
         @entity.wiki_raw = response
+        @entity.wiki_raw_fetched_at = Time.current if fetched && @entity.respond_to?(:wiki_raw_fetched_at=)
         @entity.save!
 
-        ap "Successfully fetched info for #{@entity.wiki_en}" if @debug
+        Rails.logger.info "Successfully fetched info for #{@entity.wiki_en}" if @debug
 
         extracted = parse_string(response)
 
@@ -119,7 +122,7 @@ module Granblue
       def fetch_wiki_info
         @wiki.fetch(@entity.wiki_en)
       rescue WikiError => e
-        ap "Error fetching #{e.page}: #{e.message}" if @debug
+        Rails.logger.info "Error fetching #{e.page}: #{e.message}" if @debug
         nil
       end
 
@@ -133,7 +136,7 @@ module Granblue
       end
 
       def parse_date(date_str)
-        Date.parse(date_str) unless date_str.blank?
+        Date.parse(date_str) if date_str.present?
       end
     end
   end

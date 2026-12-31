@@ -8,9 +8,14 @@ RSpec.describe 'Api::V1::GwCrewScores', type: :request do
   let(:auth_headers) { { 'Authorization' => "Bearer #{access_token.token}" } }
 
   let(:crew) { create(:crew) }
-  let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :captain) }
+  let(:user_role) { :captain }
   let(:gw_event) { create(:gw_event) }
-  let!(:participation) { create(:crew_gw_participation, crew: crew, gw_event: gw_event) }
+  let(:participation) { create(:crew_gw_participation, crew: crew, event: gw_event) }
+
+  before do
+    create(:crew_membership, crew: crew, user: user, role: user_role)
+    participation
+  end
 
   describe 'POST /api/v1/crew/gw_participations/:gw_participation_id/crew_scores' do
     let(:valid_params) do
@@ -24,11 +29,11 @@ RSpec.describe 'Api::V1::GwCrewScores', type: :request do
 
     context 'as crew officer' do
       it 'creates a crew score' do
-        expect {
+        expect do
           post "/api/v1/crew/gw_participations/#{participation.id}/crew_scores",
                params: valid_params,
                headers: auth_headers
-        }.to change(GwCrewScore, :count).by(1)
+        end.to change(GwCrewScore, :count).by(1)
 
         expect(response).to have_http_status(:created)
         json = response.parsed_body
@@ -60,25 +65,25 @@ RSpec.describe 'Api::V1::GwCrewScores', type: :request do
       it 'returns error for duplicate round' do
         create(:gw_crew_score, crew_gw_participation: participation, round: :preliminaries)
 
-        expect {
+        expect do
           post "/api/v1/crew/gw_participations/#{participation.id}/crew_scores",
                params: valid_params,
                headers: auth_headers
-        }.not_to change(GwCrewScore, :count)
+        end.not_to change(GwCrewScore, :count)
 
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
       end
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           post "/api/v1/crew/gw_participations/#{participation.id}/crew_scores",
                params: valid_params,
                headers: auth_headers
-        }.not_to change(GwCrewScore, :count)
+        end.not_to change(GwCrewScore, :count)
 
         expect(response).to have_http_status(:unauthorized)
       end
@@ -101,7 +106,7 @@ RSpec.describe 'Api::V1::GwCrewScores', type: :request do
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
         put "/api/v1/crew/gw_participations/#{participation.id}/crew_scores/#{score.id}",
@@ -119,23 +124,23 @@ RSpec.describe 'Api::V1::GwCrewScores', type: :request do
 
     context 'as crew officer' do
       it 'deletes the score' do
-        expect {
+        expect do
           delete "/api/v1/crew/gw_participations/#{participation.id}/crew_scores/#{score.id}",
                  headers: auth_headers
-        }.to change(GwCrewScore, :count).by(-1)
+        end.to change(GwCrewScore, :count).by(-1)
 
         expect(response).to have_http_status(:no_content)
       end
     end
 
     context 'as regular member' do
-      let!(:membership) { create(:crew_membership, crew: crew, user: user, role: :member) }
+      let(:user_role) { :member }
 
       it 'returns unauthorized' do
-        expect {
+        expect do
           delete "/api/v1/crew/gw_participations/#{participation.id}/crew_scores/#{score.id}",
                  headers: auth_headers
-        }.not_to change(GwCrewScore, :count)
+        end.not_to change(GwCrewScore, :count)
 
         expect(response).to have_http_status(:unauthorized)
       end

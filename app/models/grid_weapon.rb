@@ -21,24 +21,28 @@
 # @!attribute [r] awakening
 #   @return [Awakening, nil] the associated awakening, if any.
 class GridWeapon < ApplicationRecord
+  include ImportedSkillLevel
   include WeaponCapabilityResolution
+  include AxSkillValidation
+  include SolomonisSealable
+  include WeaponKeySlots
 
   # Allowed extra positions (9, 10, 11 are the "extra" grid slots)
   EXTRA_POSITIONS = [9, 10, 11].freeze
 
-  belongs_to :weapon, foreign_key: :weapon_id, primary_key: :id
+  belongs_to :weapon, primary_key: :id
 
   belongs_to :party,
              inverse_of: :weapons
-  validates_presence_of :party
+  validates :party, presence: true # rubocop:disable Rails/RedundantPresenceValidationOnBelongsTo -- keeps the "can't be blank" message
 
   has_many :substitutions, as: :grid, dependent: :destroy
   has_many :substitute_of, class_name: 'Substitution', as: :substitute_grid, dependent: :destroy
 
-  belongs_to :weapon_key1, class_name: 'WeaponKey', foreign_key: :weapon_key1_id, optional: true
-  belongs_to :weapon_key2, class_name: 'WeaponKey', foreign_key: :weapon_key2_id, optional: true
-  belongs_to :weapon_key3, class_name: 'WeaponKey', foreign_key: :weapon_key3_id, optional: true
-  belongs_to :weapon_key4, class_name: 'WeaponKey', foreign_key: :weapon_key4_id, optional: true
+  belongs_to :weapon_key1, class_name: 'WeaponKey', optional: true
+  belongs_to :weapon_key2, class_name: 'WeaponKey', optional: true
+  belongs_to :weapon_key3, class_name: 'WeaponKey', optional: true
+  belongs_to :weapon_key4, class_name: 'WeaponKey', optional: true
 
   belongs_to :awakening, optional: true
   belongs_to :collection_weapon, optional: true
@@ -70,7 +74,10 @@ class GridWeapon < ApplicationRecord
 
   # Validate that uncap_level is present and numeric, transcendence_step is optional but must be numeric if present.
   validates :uncap_level, presence: true, numericality: { only_integer: true }
+  validates :description, rich_text_description: true, if: :description_changed?
   validates :transcendence_step, numericality: { only_integer: true }, allow_nil: true
+  validates :befoulment_permeation, inclusion: { in: 1..6 }, allow_nil: true
+  validates :skill_level, inclusion: { in: 1..25 }, allow_nil: true
 
   validate :validate_transcendence_step
   validate :compatible_with_position, unless: :is_substitute?
@@ -79,9 +86,10 @@ class GridWeapon < ApplicationRecord
   validate :no_duplicate_weapon_keys
   validate :no_duplicate_weapon_key_slots
 
-  before_save :assign_mainhand
   before_validation :set_default_uncap_level, on: :create
   before_validation :set_default_exorcism_level, on: :create
+  before_validation :default_awakening_level
+  before_save :assign_mainhand
 
   after_create :increment_party_counter, unless: :is_substitute?
   after_destroy :decrement_party_counter, unless: :is_substitute?
@@ -98,16 +106,38 @@ class GridWeapon < ApplicationRecord
     nullify :ax_strength2
     nullify :befoulment_modifier_id
     nullify :befoulment_strength
+    nullify :befoulment_permeation
     nullify :exorcism_level
+    nullify :skill_level
     nullify :description
   end
 
   ##
-  # Returns the blueprint for rendering the grid weapon.
+  # Whether this weapon's slot starts an Evoking Solomonis expedition unsealed.
   #
-  # @return [GridWeaponBlueprint] the blueprint class for grid weapons.
-  def blueprint
-    GridWeaponBlueprint
+  # @param justice [Boolean] whether the party has the Justice blessing.
+  # @return [Boolean]
+  def solomonis_starting_slot?(justice:)
+    position = self.position.to_i
+    SolomonisParty::STARTING_WEAPON_POSITIONS.include?(position) ||
+      (justice && position == SolomonisParty::JUSTICE_WEAPON_POSITION)
+  end
+
+  ##
+  # Sets an uncap from a request: the level is lowered to the weapon's max,
+  # raised to its extra prerequisite while it sits in an extra slot, and the
+  # transcendence step is capped at 5. Drops an imported skill level the new
+  # uncap doesn't describe (assign_with_skill_level).
+  #
+  # @param uncap_level [Integer, String, nil]
+  # @param transcendence_step [Integer, String, nil]
+  # @return [void]
+  def apply_uncap(uncap_level:, transcendence_step:)
+    level = [uncap_level.to_i, weapon.max_uncap_level].min
+    level = [level, weapon.extra_prerequisite].max if EXTRA_POSITIONS.include?(position) && weapon.extra_prerequisite.present?
+
+    assign_with_skill_level(uncap_level: level,
+                            transcendence_step: [transcendence_step.to_i, UncapTiers::MAX_TRANSCENDENCE_STEP].min)
   end
 
   ##
@@ -129,7 +159,9 @@ class GridWeapon < ApplicationRecord
     'ax.1' => %i[ax_modifier2_id ax_strength2],
     'befoulmentModifier' => %i[befoulment_modifier_id],
     'befoulmentStrength' => %i[befoulment_strength],
+    'befoulmentPermeation' => %i[befoulment_permeation],
     'exorcismLevel' => %i[exorcism_level],
+    'skillLevel' => %i[skill_level],
     'awakeningId' => %i[awakening_id],
     'awakeningLevel' => %i[awakening_level]
   }.freeze
@@ -137,7 +169,7 @@ class GridWeapon < ApplicationRecord
   ALL_SYNC_COLUMNS = SYNC_FIELD_MAP.values.flatten.uniq.freeze
 
   def sync_from_collection!(fields: nil)
-    return false unless collection_weapon.present?
+    return false if collection_weapon.blank?
 
     columns = sync_columns_for(fields)
     bullet_positions = sync_bullet_positions_for(fields)
@@ -162,7 +194,7 @@ class GridWeapon < ApplicationRecord
   # @param fields [Array<String>, nil] optional list of camelCase keys to sync
   # @return [Boolean] true if sync was performed, false if no collection link
   def sync_to_collection!(fields: nil)
-    return false unless collection_weapon.present?
+    return false if collection_weapon.blank?
 
     columns = sync_columns_for(fields)
     bullet_positions = sync_bullet_positions_for(fields)
@@ -203,7 +235,7 @@ class GridWeapon < ApplicationRecord
   # 1-based weapon key slots, and dotted keys (`ax.0`/`ax.1`, `bullets.N` by
   # position) for fields the UI renders as individual rows.
   def out_of_sync_fields
-    return [] unless collection_weapon.present?
+    return [] if collection_weapon.blank?
 
     fields = []
     fields << 'uncapLevel' if uncap_level != collection_weapon.uncap_level
@@ -213,15 +245,13 @@ class GridWeapon < ApplicationRecord
     fields << 'weaponKey2' if weapon_key2_id != collection_weapon.weapon_key2_id
     fields << 'weaponKey3' if weapon_key3_id != collection_weapon.weapon_key3_id
     fields << 'weaponKey4' if weapon_key4_id != collection_weapon.weapon_key4_id
-    if ax_modifier1_id != collection_weapon.ax_modifier1_id || ax_strength1 != collection_weapon.ax_strength1
-      fields << 'ax.0'
-    end
-    if ax_modifier2_id != collection_weapon.ax_modifier2_id || ax_strength2 != collection_weapon.ax_strength2
-      fields << 'ax.1'
-    end
+    fields << 'ax.0' if ax_modifier1_id != collection_weapon.ax_modifier1_id || ax_strength1 != collection_weapon.ax_strength1
+    fields << 'ax.1' if ax_modifier2_id != collection_weapon.ax_modifier2_id || ax_strength2 != collection_weapon.ax_strength2
     fields << 'befoulmentModifier' if befoulment_modifier_id != collection_weapon.befoulment_modifier_id
     fields << 'befoulmentStrength' if befoulment_strength != collection_weapon.befoulment_strength
+    fields << 'befoulmentPermeation' if befoulment_permeation != collection_weapon.befoulment_permeation
     fields << 'exorcismLevel' if exorcism_level != collection_weapon.exorcism_level
+    fields << 'skillLevel' if skill_level != collection_weapon.skill_level
     fields << 'awakeningId' if awakening_id != collection_weapon.awakening_id
     fields << 'awakeningLevel' if awakening_level != collection_weapon.awakening_level
     fields.concat(out_of_sync_bullet_positions.map { |position| "bullets.#{position}" })
@@ -253,7 +283,7 @@ class GridWeapon < ApplicationRecord
 
     party.weapons.select do |party_weapon|
       # Skip if the record is not persisted.
-      next false unless party_weapon.id.present?
+      next false if party_weapon.id.blank?
 
       id_match = weapon.id == party_weapon.id
       series_match = weapon.weapon_series_id.present? &&
@@ -337,18 +367,18 @@ class GridWeapon < ApplicationRecord
   #
   # @return [void]
   def compatible_with_position
-    return unless weapon.present?
+    return if weapon.blank?
 
-    if EXTRA_POSITIONS.include?(position.to_i)
-      unless weapon.extra
-        errors.add(:series, 'must be compatible with position')
-        return
-      end
+    return unless EXTRA_POSITIONS.include?(position.to_i)
 
-      if weapon.extra_prerequisite.present? && uncap_level < weapon.extra_prerequisite
-        errors.add(:uncap_level, 'must meet extra prerequisite')
-      end
+    unless weapon.extra
+      errors.add(:series, 'must be compatible with position')
+      return
     end
+
+    return unless weapon.extra_prerequisite.present? && uncap_level < weapon.extra_prerequisite
+
+    errors.add(:uncap_level, 'must meet extra prerequisite')
   end
 
   ##
@@ -366,16 +396,16 @@ class GridWeapon < ApplicationRecord
 
   def no_duplicate_weapon_keys
     key_ids = [weapon_key1_id, weapon_key2_id, weapon_key3_id, weapon_key4_id].compact
-    if key_ids.length != key_ids.uniq.length
-      errors.add(:weapon_keys, 'cannot have duplicate keys')
-    end
+    return unless key_ids.length != key_ids.uniq.length
+
+    errors.add(:weapon_keys, 'cannot have duplicate keys')
   end
 
   def no_duplicate_weapon_key_slots
     slots = [weapon_key1, weapon_key2, weapon_key3, weapon_key4].compact.map(&:slot)
-    if slots.length != slots.uniq.length
-      errors.add(:weapon_keys, 'cannot have multiple keys for the same slot')
-    end
+    return unless slots.length != slots.uniq.length
+
+    errors.add(:weapon_keys, 'cannot have multiple keys for the same slot')
   end
 
   ##
@@ -405,9 +435,9 @@ class GridWeapon < ApplicationRecord
     weapon_prof = weapon.proficiency
 
     # Weapon proficiency must match one of the job's proficiencies
-    unless [job.proficiency1, job.proficiency2].include?(weapon_prof)
-      errors.add(:weapon, 'proficiency must match job proficiency for mainhand')
-    end
+    return if [job.proficiency1, job.proficiency2].include?(weapon_prof)
+
+    errors.add(:weapon, 'proficiency must match job proficiency for mainhand')
   end
 
   ##
@@ -417,7 +447,7 @@ class GridWeapon < ApplicationRecord
   #
   # @return [void]
   def out_of_sync_bullet_positions
-    return [] unless collection_weapon.present?
+    return [] if collection_weapon.blank?
 
     grid_by_pos = grid_weapon_bullets.index_by(&:position)
     collection_by_pos = collection_weapon.collection_weapon_bullets.index_by(&:position)
@@ -439,6 +469,8 @@ class GridWeapon < ApplicationRecord
     self.uncap_level ||= 0
   end
 
+  # Hand-rolled counter cache: one SQL increment, no Party callbacks.
+  # rubocop:disable Rails/SkipsModelValidations
   def increment_party_counter
     Party.increment_counter(:weapons_count, party_id)
   end
@@ -446,12 +478,21 @@ class GridWeapon < ApplicationRecord
   def decrement_party_counter
     Party.decrement_counter(:weapons_count, party_id)
   end
+  # rubocop:enable Rails/SkipsModelValidations
 
   def set_default_exorcism_level
-    return unless weapon.present?
+    return if weapon.blank?
     return unless exorcism_level.nil? || exorcism_level.zero?
     return unless weapon_augment_type == 'befoulment'
 
     self.exorcism_level = 1
+  end
+
+  # Clients send awakening_level: nil when clearing an awakening, but the column is
+  # NOT NULL (default 1) and the level is meaningless without an awakening.
+  #
+  # @return [void]
+  def default_awakening_level
+    self.awakening_level = 1 if awakening_level.nil?
   end
 end

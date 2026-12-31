@@ -3,6 +3,7 @@
     {
       "kind": "ability",
       "position": 1,
+      "game_action_id": "232431",
       "versions": [
         {
           "name_en": "Ravenous Drain",
@@ -12,6 +13,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "debuff",
+          "game_icon": "1822_4",
+          "game_action_id": "232431",
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -39,6 +42,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "debuff",
+          "game_icon": "1822_4",
+          "game_action_id": "232431",
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -66,6 +71,8 @@
           "variant_role": "option",
           "ordinal": 3,
           "type_color": "debuff",
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -83,9 +90,15 @@
           "flags": [],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Fated Chain Bar",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "20%",
               "amount_max": null,
               "duration": [
@@ -99,9 +112,15 @@
               "damage_cap": null
             },
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Tentakernel",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -116,8 +135,14 @@
             },
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
               "status": "Delay (Special)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -131,9 +156,15 @@
               "damage_cap": null
             },
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "one_foe",
               "status": "Charged",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "30%",
               "amount_max": null,
               "duration": [
@@ -156,6 +187,8 @@
           "variant_role": "option",
           "ordinal": 4,
           "type_color": "debuff",
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -175,9 +208,15 @@
           ],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "Tentaforce",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -197,6 +236,7 @@
     {
       "kind": "ability",
       "position": 2,
+      "game_action_id": "232451",
       "versions": [
         {
           "name_en": "Innocence Toxin",
@@ -206,6 +246,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "damage",
+          "game_icon": "1823_1",
+          "game_action_id": "232451",
           "cooldown": 7,
           "initial_cooldown": null,
           "duration": [
@@ -229,8 +271,14 @@
           "effects": [
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
-              "status": "Paralyzed 2",
+              "status": "Paralyzed",
+              "status_variant": [
+                2,
+                "turns"
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -245,8 +293,14 @@
             },
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
               "status": "Poisoned",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "5000",
               "amount_max": null,
               "duration": [
@@ -261,8 +315,14 @@
             },
             {
               "type": "inflict_status",
+              "category": "debuff",
               "target": "one_foe",
               "status": "Toxicosis",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -285,6 +345,8 @@
           "variant_role": "enhanced",
           "ordinal": 2,
           "type_color": "damage",
+          "game_icon": "1823_1",
+          "game_action_id": "232451",
           "cooldown": 6,
           "initial_cooldown": null,
           "duration": [
@@ -312,6 +374,7 @@
     {
       "kind": "ability",
       "position": 3,
+      "game_action_id": "232461",
       "versions": [
         {
           "name_en": "The Azure's Halo",
@@ -321,6 +384,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": "buff",
+          "game_icon": "1824_3",
+          "game_action_id": "232461",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -341,8 +406,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "caster",
               "status": "The Azure's Halo",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": "7440",
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -362,6 +433,7 @@
     {
       "kind": "ougi",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Hydrozoa",
@@ -371,6 +443,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": null,
+          "game_action_id": null,
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -390,9 +464,15 @@
           ],
           "effects": [
             {
-              "type": "inflict_status",
+              "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "DMG Mitigation",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "5000",
               "amount_max": null,
               "duration": [
@@ -407,8 +487,14 @@
             },
             {
               "type": "deal_damage",
+              "category": null,
               "target": "one_foe",
               "status": null,
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": null,
               "amount_max": null,
               "duration": [
@@ -428,6 +514,7 @@
     {
       "kind": "support",
       "position": 1,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Joys of Hard Work",
@@ -437,6 +524,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "312221",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -459,6 +548,7 @@
     {
       "kind": "support",
       "position": 2,
+      "game_action_id": null,
       "versions": [
         {
           "name_en": "Limitless Azure",
@@ -468,6 +558,8 @@
           "variant_role": "base",
           "ordinal": 1,
           "type_color": null,
+          "game_icon": "55_3",
+          "game_action_id": "312231",
           "cooldown": null,
           "initial_cooldown": null,
           "duration": [
@@ -488,8 +580,14 @@
           "effects": [
             {
               "type": "grant_status",
+              "category": "buff",
               "target": "all_allies",
               "status": "DMG Mitigation",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
               "amount": "10000",
               "amount_max": null,
               "duration": [

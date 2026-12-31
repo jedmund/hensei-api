@@ -2,8 +2,8 @@ require 'rails_helper'
 
 RSpec.describe CrewMembership, type: :model do
   describe 'associations' do
-    it { should belong_to(:crew) }
-    it { should belong_to(:user) }
+    it { is_expected.to belong_to(:crew) }
+    it { is_expected.to belong_to(:user) }
   end
 
   describe 'validations' do
@@ -19,7 +19,7 @@ RSpec.describe CrewMembership, type: :model do
   end
 
   describe 'role enum' do
-    it { should define_enum_for(:role).with_values(member: 0, vice_captain: 1, captain: 2) }
+    it { is_expected.to define_enum_for(:role).with_values(member: 0, vice_captain: 1, captain: 2) }
   end
 
   describe 'scopes' do
@@ -30,8 +30,8 @@ RSpec.describe CrewMembership, type: :model do
         active = create(:crew_membership, crew: crew)
         retired = create(:crew_membership, :retired, crew: crew)
 
-        expect(CrewMembership.active).to include(active)
-        expect(CrewMembership.active).not_to include(retired)
+        expect(described_class.active).to include(active)
+        expect(described_class.active).not_to include(retired)
       end
     end
 
@@ -40,30 +40,30 @@ RSpec.describe CrewMembership, type: :model do
         active = create(:crew_membership, crew: crew)
         retired = create(:crew_membership, :retired, crew: crew)
 
-        expect(CrewMembership.retired).to include(retired)
-        expect(CrewMembership.retired).not_to include(active)
+        expect(described_class.retired).to include(retired)
+        expect(described_class.retired).not_to include(active)
       end
     end
   end
 
   describe 'one active crew per user validation' do
-    let(:crew1) { create(:crew) }
-    let(:crew2) { create(:crew) }
+    let(:first_crew) { create(:crew) }
+    let(:second_crew) { create(:crew) }
     let(:user) { create(:user) }
 
     it 'prevents user from joining multiple active crews' do
-      create(:crew_membership, crew: crew1, user: user)
-      membership2 = build(:crew_membership, crew: crew2, user: user)
+      create(:crew_membership, crew: first_crew, user: user)
+      membership2 = build(:crew_membership, crew: second_crew, user: user)
 
       expect(membership2).not_to be_valid
       expect(membership2.errors[:user]).to include('can only be in one active crew')
     end
 
     it 'allows user to join new crew after retiring from old one' do
-      membership1 = create(:crew_membership, crew: crew1, user: user)
+      membership1 = create(:crew_membership, crew: first_crew, user: user)
       membership1.retire!
 
-      membership2 = build(:crew_membership, crew: crew2, user: user)
+      membership2 = build(:crew_membership, crew: second_crew, user: user)
       expect(membership2).to be_valid
     end
   end

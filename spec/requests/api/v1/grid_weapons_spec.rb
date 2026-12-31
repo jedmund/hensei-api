@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 require 'rails_helper'
 
 RSpec.describe 'GridWeapons API', type: :request do
@@ -15,7 +16,7 @@ RSpec.describe 'GridWeapons API', type: :request do
   let(:headers) do
     {
       'Authorization' => "Bearer #{access_token.token}",
-      'Content-Type' => 'application/json',
+      'Content-Type' => 'application/json'
     }
   end
   let(:weapon) { Weapon.find_by!(granblue_id: '1040611300') }
@@ -32,7 +33,7 @@ RSpec.describe 'GridWeapons API', type: :request do
             mainhand: true,
             uncap_level: 3,
             transcendence_step: 0,
-            element: weapon.element,
+            element: weapon.element
           }
         }
       end
@@ -67,7 +68,7 @@ RSpec.describe 'GridWeapons API', type: :request do
             mainhand: true,
             uncap_level: 3,
             transcendence_step: 0,
-            element: weapon.element,
+            element: weapon.element
           }
         }
       end
@@ -110,7 +111,7 @@ RSpec.describe 'GridWeapons API', type: :request do
             ax_strength1: nil,
             ax_strength2: nil,
             awakening_id: nil,
-            awakening_level: 1,
+            awakening_level: 1
           }
         }
       end
@@ -139,7 +140,7 @@ RSpec.describe 'GridWeapons API', type: :request do
 
       it 'returns unprocessable entity status with errors' do
         post '/api/v1/grid_weapons', params: invalid_params.to_json, headers: headers
-        expect(response).to have_http_status(:unprocessable_entity)
+        expect(response).to have_http_status(:unprocessable_content)
         expect(response.parsed_body['errors']).to be_present
       end
     end
@@ -156,7 +157,7 @@ RSpec.describe 'GridWeapons API', type: :request do
             mainhand: true,
             uncap_level: 3,
             transcendence_step: 0,
-            element: weapon.element,
+            element: weapon.element
           }
         }
       end
@@ -209,6 +210,43 @@ RSpec.describe 'GridWeapons API', type: :request do
       expect(response).to have_http_status(:ok)
       expect(response.parsed_body['grid_weapon']).to include('mainhand' => false, 'uncap_level' => 4)
     end
+
+    # UzykIA: an imported 3★ SL10 copy raised to 4★ kept SL10, so its Stamina never moved
+    it 'drops an imported skill level when the uncap changes without one' do
+      grid_weapon.update!(skill_level: 10)
+      put "/api/v1/grid_weapons/#{grid_weapon.id}", params: { weapon: { uncap_level: 4 } }.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(grid_weapon.reload.skill_level).to be_nil
+    end
+
+    it 'drops it at Transcendence 5, which opens SL25, but not at stages 1–4' do
+      weapon.update!(flb: true, ulb: true, transcendence: true)
+      grid_weapon.update!(uncap_level: 6, transcendence_step: 0, skill_level: 18)
+      put "/api/v1/grid_weapons/#{grid_weapon.id}", params: { weapon: { transcendence_step: 3 } }.to_json, headers: headers
+      expect(grid_weapon.reload.skill_level).to eq(18)
+
+      put "/api/v1/grid_weapons/#{grid_weapon.id}", params: { weapon: { transcendence_step: 5 } }.to_json, headers: headers
+      expect(grid_weapon.reload.skill_level).to be_nil
+    end
+
+    it 'keeps a skill level sent with the uncap, and one an unrelated edit leaves alone' do
+      grid_weapon.update!(skill_level: 10)
+      put "/api/v1/grid_weapons/#{grid_weapon.id}",
+          params: { weapon: { uncap_level: 4, skill_level: 12 } }.to_json, headers: headers
+      expect(grid_weapon.reload.skill_level).to eq(12)
+
+      put "/api/v1/grid_weapons/#{grid_weapon.id}", params: { weapon: { mainhand: false } }.to_json, headers: headers
+      expect(grid_weapon.reload.skill_level).to eq(12)
+    end
+
+    it 'accepts a cleared awakening with a null level' do
+      params = { weapon: { awakening_id: nil, awakening_level: nil } }
+      put "/api/v1/grid_weapons/#{grid_weapon.id}", params: params.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(grid_weapon.reload.awakening_level).to eq(1)
+    end
   end
 
   describe 'POST /api/v1/grid_weapons/update_uncap (update uncap level action)' do
@@ -216,6 +254,7 @@ RSpec.describe 'GridWeapons API', type: :request do
       # For this test, update the weapon so that its conditions dictate a maximum uncap of 5.
       weapon.update!(flb: false, ulb: true, transcendence: false)
     end
+
     let!(:grid_weapon) do
       create(:grid_weapon,
              party: party,
@@ -236,6 +275,14 @@ RSpec.describe 'GridWeapons API', type: :request do
       }
     end
 
+    it "drops an imported skill level the new uncap doesn't describe" do
+      grid_weapon.update!(skill_level: 10)
+      post '/api/v1/grid_weapons/update_uncap', params: update_uncap_params.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(grid_weapon.reload.skill_level).to be_nil
+    end
+
     it 'caps the uncap level at 5' do
       post '/api/v1/grid_weapons/update_uncap', params: update_uncap_params.to_json, headers: headers
       expect(response).to have_http_status(:ok)
@@ -252,15 +299,10 @@ RSpec.describe 'GridWeapons API', type: :request do
              uncap_level: 3)
     end
 
-    before do
-      # Set up the incoming weapon with flags such that: default uncap is 3,
-      # but if flb is true then uncap should become 4.
-      incoming_weapon.update!(flb: true, ulb: false, transcendence: false)
-    end
-
     let(:resolve_params) do
       {
         resolve: {
+          party_id: party.id,
           position: 5,
           incoming: incoming_weapon.id,
           conflicting: [conflicting_weapon.id]
@@ -268,33 +310,51 @@ RSpec.describe 'GridWeapons API', type: :request do
       }
     end
 
+    before do
+      # Set up the incoming weapon with flags such that: default uncap is 3,
+      # but if flb is true then uncap should become 4.
+      incoming_weapon.update!(flb: true, ulb: false, transcendence: false)
+    end
+
     it 'destroys the conflicting weapon and creates a new one with correct uncap' do
       expect(GridWeapon.exists?(conflicting_weapon.id)).to be true
 
       expect { post '/api/v1/grid_weapons/resolve', params: resolve_params.to_json, headers: headers }
-        .to change(GridWeapon, :count).by(0)
+        .not_to change(GridWeapon, :count)
       expect(response).to have_http_status(:created)
       expect(response.parsed_body['grid_weapon']).to include('uncap_level' => 4, 'position' => 5)
       expect { conflicting_weapon.reload }.to raise_error(ActiveRecord::RecordNotFound)
     end
 
-    it 'does not destroy conflicting weapon ids from another party' do
-      other_party = create(:party, user: create(:user))
-      other_conflicting_weapon = create(:grid_weapon,
-                                        party: other_party,
-                                        weapon: weapon,
-                                        position: 5,
-                                        uncap_level: 3)
+    context 'with a grid weapon in another party' do
+      let(:other_party) { create(:party, user: create(:user)) }
+      let!(:other_conflicting_weapon) do
+        create(:grid_weapon, party: other_party, weapon: weapon, position: 5, uncap_level: 3)
+      end
 
-      resolve_params[:resolve][:conflicting] = [conflicting_weapon.id, other_conflicting_weapon.id]
+      it 'rejects a mix of own and foreign conflicting ids and changes nothing' do
+        resolve_params[:resolve][:conflicting] = [conflicting_weapon.id, other_conflicting_weapon.id]
 
-      expect do
-        post '/api/v1/grid_weapons/resolve', params: resolve_params.to_json, headers: headers
-      end.to change(GridWeapon, :count).by(0)
+        expect do
+          post '/api/v1/grid_weapons/resolve', params: resolve_params.to_json, headers: headers
+        end.not_to change(GridWeapon, :count)
 
-      expect(response).to have_http_status(:created)
-      expect { conflicting_weapon.reload }.to raise_error(ActiveRecord::RecordNotFound)
-      expect(other_conflicting_weapon.reload).to be_persisted
+        expect(response).to have_http_status(:not_found)
+        expect(conflicting_weapon.reload).to be_persisted
+        expect(other_conflicting_weapon.reload).to be_persisted
+      end
+
+      it "rejects a resolve targeting another user's party and leaves it unchanged" do
+        resolve_params[:resolve][:party_id] = other_party.id
+        resolve_params[:resolve][:conflicting] = [other_conflicting_weapon.id]
+
+        expect do
+          post '/api/v1/grid_weapons/resolve', params: resolve_params.to_json, headers: headers
+        end.not_to change(GridWeapon, :count)
+
+        expect(response).to have_http_status(:unauthorized)
+        expect(other_conflicting_weapon.reload).to have_attributes(position: 5, uncap_level: 3)
+      end
     end
   end
 
@@ -488,6 +548,41 @@ RSpec.describe 'GridWeapons API', type: :request do
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       expect(json['conflicts']).to be_an(Array)
+    end
+  end
+
+  describe 'collection link access' do
+    let(:private_owner) { create(:user, collection_privacy: 'private_collection') }
+    let(:foreign_item) { create(:collection_weapon, user: private_owner) }
+
+    it 'rejects another user\'s private collection weapon on create and writes no row' do
+      expect do
+        post '/api/v1/grid_weapons', params: {
+          weapon: {
+            party_id: party.id,
+            weapon_id: weapon.id,
+            position: 0,
+            mainhand: true,
+            uncap_level: 3,
+            transcendence_step: 0,
+            element: weapon.element,
+            collection_weapon_id: foreign_item.id
+          }
+        }.to_json, headers: headers
+      end.not_to change(GridWeapon, :count)
+      expect(response).to have_http_status(:forbidden)
+    end
+
+    it 'rejects another user\'s private collection weapon on update and leaves the item unlinked' do
+      grid_weapon = create(:grid_weapon, party: party, weapon: weapon, position: 2,
+                                         uncap_level: 3, transcendence_step: 0, mainhand: false)
+
+      put "/api/v1/grid_weapons/#{grid_weapon.id}",
+          params: { weapon: { collection_weapon_id: foreign_item.id } }.to_json,
+          headers: headers
+
+      expect(response).to have_http_status(:forbidden)
+      expect(grid_weapon.reload.collection_weapon_id).to be_nil
     end
   end
 end

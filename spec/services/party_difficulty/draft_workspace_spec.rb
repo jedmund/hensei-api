@@ -3,6 +3,8 @@
 require 'rails_helper'
 
 RSpec.describe PartyDifficulty::DraftWorkspace do
+  subject(:workspace) { described_class.for(user) }
+
   let(:user) { create(:user) }
   let(:component) do
     DifficultyComponent.find_or_create_by!(name: 'weapon') do |c|
@@ -26,8 +28,6 @@ RSpec.describe PartyDifficulty::DraftWorkspace do
       t.sort_order = 99
     end
   end
-
-  subject(:workspace) { described_class.for(user) }
 
   describe '#stage!' do
     it 'creates an update draft and surfaces it in merged_rules with pending? true' do
@@ -56,6 +56,28 @@ RSpec.describe PartyDifficulty::DraftWorkspace do
 
       reloaded = described_class.for(user)
       expect(reloaded.merged_rules.map(&:id)).not_to include(rule.id)
+    end
+
+    it 'merges partial rule edits and preserves the draft after a validation failure' do
+      draft = workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'update', attributes: { name: 'Renamed' })
+      workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'update', attributes: { weight: 3 })
+      expect(draft.reload.attributes_payload).to eq('name' => 'Renamed', 'weight' => 3)
+      expect do
+        workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'update', attributes: { params: {} })
+      end.to raise_error(ActiveRecord::RecordInvalid)
+      expect(draft.reload.attributes_payload).to eq('name' => 'Renamed', 'weight' => 3)
+      expect(rule.reload.name).to eq('Spec base rule')
+    end
+
+    it 'refreshes merged rules after editing and canceling a creation in the same workspace' do
+      draft = workspace.stage!(target_type: 'DifficultyRule', target_id: nil, operation: 'create', attributes: {
+                                 name: 'New', component: 'weapon', rule_type: 'weapon_uncap_at_least', weight: 1, params: { min_uncap_level: 5 }
+                               })
+      expect(workspace.merged_rules.map(&:name)).to include('New')
+      workspace.update_created_rule!(draft, name: 'Edited')
+      expect(workspace.merged_rules.map(&:name)).to include('Edited')
+      workspace.delete_draft!(draft)
+      expect(workspace.merged_rules.map(&:name)).not_to include('Edited')
     end
 
     it 'accepts ActionController::Parameters from controllers' do
@@ -95,6 +117,7 @@ RSpec.describe PartyDifficulty::DraftWorkspace do
       rule_loads = 0
       subscriber = ActiveSupport::Notifications.subscribe('sql.active_record') do |_, _, _, _, payload|
         next if payload[:name] == 'SCHEMA' || payload[:cached]
+
         rule_loads += 1 if payload[:sql].include?('FROM "difficulty_rules"')
       end
       begin
@@ -104,6 +127,83 @@ RSpec.describe PartyDifficulty::DraftWorkspace do
       end
 
       expect(rule_loads).to eq(1)
+    end
+
+    it 'reports creates, updates and destroys with their labels, snapshots and staleness' do
+      created = workspace.stage!(target_type: 'Difficulty', target_id: nil, operation: 'create',
+                                 attributes: { name: 'Hard', slug: 'hard', min_score: 50, ignored: 'x' })
+      updated = workspace.stage!(target_type: 'Difficulty', target_id: tier.id, operation: 'update',
+                                 attributes: { name: 'Renamed', sort_order: 99 })
+      destroyed = workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'destroy', attributes: { weight: 1 })
+      tier.update!(description: 'edited elsewhere')
+
+      diff = described_class.for(user).diff
+      expect(diff[:tiers]).to eq(
+        creates: [{ draft_id: created.id, attributes: { 'name' => 'Hard', 'slug' => 'hard', 'min_score' => 50 } }],
+        updates: [{ draft_id: updated.id, target_id: tier.id, label: 'Spec', changes: { 'name' => { old: 'Spec', new: 'Renamed' } },
+                    stale: true }],
+        destroys: []
+      )
+      expect(diff[:rules]).to eq(
+        creates: [], updates: [],
+        destroys: [{ draft_id: destroyed.id, target_id: rule.id, label: 'Spec base rule', stale: false,
+                     snapshot: rule.attributes.slice('name', 'component', 'rule_type', 'weight', 'active') }]
+      )
+      expect(diff[:components]).to eq(creates: [], updates: [], destroys: [])
+    end
+
+    it 'skips updates that change nothing' do
+      workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'update',
+                       attributes: { weight: 2.0, params: { min_uncap_level: 1, min_count: 1 } })
+
+      expect(described_class.for(user).diff[:rules][:updates]).to eq([])
+    end
+
+    it 'flags drafts whose target was deleted since staging' do
+      updated = workspace.stage!(target_type: 'Difficulty', target_id: tier.id, operation: 'update', attributes: { name: 'X' })
+      destroyed = workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'destroy', attributes: {})
+      Difficulty.with_coverage_validation_skipped { tier.destroy! }
+      rule.destroy!
+
+      diff = described_class.for(user).diff
+      expect(diff[:tiers][:updates]).to eq([{ draft_id: updated.id, target_id: tier.id, stale: true, reason: 'target_missing' }])
+      expect(diff[:rules][:destroys]).to eq([{ draft_id: destroyed.id, target_id: rule.id, stale: true, reason: 'target_missing' }])
+    end
+  end
+
+  describe '#stage! operations' do
+    it 'turns an update draft into a destroy that keeps no attributes' do
+      workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'update', attributes: { weight: 5 })
+      draft = workspace.stage!(target_type: 'DifficultyRule', target_id: rule.id, operation: 'destroy', attributes: { weight: 6 })
+
+      expect(draft.reload).to have_attributes(operation: 'destroy', attributes_payload: {}, target_updated_at: rule.updated_at)
+      expect(workspace.drafts).to eq([draft])
+      expect(workspace.pending_count).to eq(1)
+    end
+
+    it 'stages a component update without validating it as a rule' do
+      draft = workspace.stage!(target_type: 'DifficultyComponent', target_id: component.id, operation: 'update',
+                               attributes: { weight: 3, name: 'ignored' })
+
+      expect(draft.attributes_payload).to eq('weight' => 3)
+      expect(workspace.merged_components.find { |c| c.id == component.id }.weight.to_f).to eq(3.0)
+    end
+
+    it 'validates created rules and rule updates, and refuses a missing rule' do
+      expect do
+        workspace.stage!(target_type: 'DifficultyRule', target_id: nil, operation: 'create', attributes: { name: 'Bad' })
+      end.to raise_error(ActiveRecord::RecordInvalid)
+      expect do
+        workspace.stage!(target_type: 'DifficultyRule', target_id: SecureRandom.uuid, operation: 'update', attributes: { weight: 1 })
+      end.to raise_error(ActiveRecord::RecordNotFound)
+      expect(DifficultyDraft.count).to eq(0)
+    end
+
+    it 'rejects unknown target types and operations' do
+      expect { workspace.stage!(target_type: 'Party', target_id: nil, operation: 'create', attributes: {}) }
+        .to raise_error(ArgumentError, 'Unknown target_type Party')
+      expect { workspace.stage!(target_type: 'Difficulty', target_id: nil, operation: 'merge', attributes: {}) }
+        .to raise_error(ArgumentError, 'Unknown operation merge')
     end
   end
 

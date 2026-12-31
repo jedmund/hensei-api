@@ -1,5 +1,7 @@
 # frozen_string_literal: true
 
+require Rails.root.join('lib/granblue/extractors/character_grid_effect_extractor')
+
 module Granblue
   module Parsers
     module CharacterSkills
@@ -22,12 +24,14 @@ module Granblue
         ICON_STEM = /\A\d+_\d+\z/
         WIKI_ICON_STEM = /\AAbility_m_(\d+_\d+)\.png\z/i
 
-        attr_reader :effect_parser
+        attr_reader :effect_parser, :grid_effect_extractor
 
-        def initialize(character, data:, effect_parser:)
+        def initialize(character, data:, effect_parser:,
+                       grid_effect_extractor: Extractors::CharacterGridEffectExtractor.new)
           @character = character
           @data = data
           @effect_parser = effect_parser
+          @grid_effect_extractor = grid_effect_extractor
           @links = []
           @version_keys = Set.new
         end
@@ -110,7 +114,7 @@ module Granblue
             role, min_uncap, transcendence_stage = InferenceRules.ougi_progression(key, wiki_params["#{key}_label"])
             slot[:versions] << build_version(
               key, slot, role: role, ordinal: next_ordinal(slot),
-              overrides: { min_uncap: min_uncap, transcendence_stage: transcendence_stage }
+                         overrides: { min_uncap: min_uncap, transcendence_stage: transcendence_stage }
             )
           end
 
@@ -163,13 +167,13 @@ module Granblue
             suffix = key[-1]
             title = wiki_params["abilitytitle_#{suffix}"].to_s
             subtitle = wiki_params["abilitysubtitle_#{suffix}"].to_s
-            parent_position = title[/CharacterSkill[2]?\|.*?\|(\d+)/, 1]&.to_i
+            parent_position = title[/CharacterSkill2?\|.*?\|(\d+)/, 1]&.to_i
             count = wiki_params["abilitycount_#{suffix}"].to_i
             next if count.zero?
             next if parent_position.blank? && subtitle.blank?
 
             { suffix: suffix, parent_position: parent_position, count: count, role: InferenceRules.group_role(title, subtitle), title: title,
-subtitle: subtitle }
+              subtitle: subtitle }
           end
 
           groups.uniq { |group| group[:suffix] }
@@ -183,11 +187,11 @@ subtitle: subtitle }
 
           version = build_version(
             base_key, slot, role: 'transform_alt', ordinal: next_ordinal(slot),
-            overrides: {
-              name_en: names.second,
-              trigger_type: InferenceRules.trigger_type_for_text(wiki_params["#{base_key}_effdesc"]),
-              trigger_value: InferenceRules.trigger_value_for_text(wiki_params["#{base_key}_effdesc"])
-            }
+                            overrides: {
+                              name_en: names.second,
+                              trigger_type: InferenceRules.trigger_type_for_text(wiki_params["#{base_key}_effdesc"]),
+                              trigger_value: InferenceRules.trigger_value_for_text(wiki_params["#{base_key}_effdesc"])
+                            }
           )
           add_link(base_version[:key], version[:key], 'transforms_to')
           version
@@ -210,21 +214,23 @@ subtitle: subtitle }
           info_desc = FieldParser.parse_info_des(wiki_params["#{base_key}_#{description_suffix}"])
           cooldowns = FieldParser.parse_cooldown(wiki_params["#{base_key}_cd"])
 
-          levels.each_with_index.filter_map do |level, index|
+          # The caller appends these to the slot afterwards, so each one's ordinal counts the
+          # ones built before it (ordinals are the version's natural key within a slot).
+          levels.each_with_index.with_object([]) do |(level, index), built|
             description = info_desc[:descriptions][index + 1]
             cooldown = cooldowns[:enhanced][index]
             next if description.blank? && cooldown.blank?
 
-            build_version(
-              base_key, slot, role: InferenceRules.enhanced_role(level), ordinal: next_ordinal(slot),
-              overrides: {
-                **inline_base_overrides(base_key),
-                unlock_level: level,
-                enhance_levels: [level],
-                transcendence_stage: InferenceRules.transcendence_stage(level),
-                description_en: description.presence || base_version[:attrs][:description_en],
-                cooldown: cooldown.presence || base_version[:attrs][:cooldown]
-              }
+            built << build_version(
+              base_key, slot, role: InferenceRules.enhanced_role(level), ordinal: next_ordinal(slot) + built.size,
+                              overrides: {
+                                **inline_base_overrides(base_key),
+                                unlock_level: level,
+                                enhance_levels: [level],
+                                transcendence_stage: InferenceRules.transcendence_stage(level),
+                                description_en: description.presence || base_version[:attrs][:description_en],
+                                cooldown: cooldown.presence || base_version[:attrs][:cooldown]
+                              }
             )
           end
         end
@@ -233,29 +239,102 @@ subtitle: subtitle }
           raw_description_en = FieldParser.clean_description(overrides[:description_en] || description_for(key))
           version_key = version_key(slot, key, role, ordinal)
           @version_keys << version_key
+          attrs = version_attrs(key, slot: slot, role: role, ordinal: ordinal, raw_description_en: raw_description_en, overrides: overrides)
+          icon_source = attrs.delete(:game_icon_source)
+          effects = effects_for(slot, raw_description_en, key)
+          attrs[:description_segments] = description_segments(raw_description_en, effects)
 
           {
             key: version_key,
             source_key: key,
-            attrs: version_attrs(key, role: role, ordinal: ordinal, raw_description_en: raw_description_en, overrides: overrides).compact,
-            effects: effect_parser.parse(raw_description_en)
+            # Where game_icon came from (see game_icon_for); reported, never written.
+            game_icon_source: attrs[:game_icon] && icon_source,
+            attrs: attrs.compact,
+            effects: effects
           }
         end
 
-        def version_attrs(key, role:, ordinal:, raw_description_en:, overrides:)
+        # The English description as display segments (::CharacterSkills::DescriptionMarkup),
+        # string-keyed as they read back from the jsonb column.
+        def description_segments(raw_description_en, effects)
+          segments = ::CharacterSkills::DescriptionMarkup.segments(
+            raw_description_en, effects: effects, skill_name: method(:referenced_skill_name)
+          )
+          segments.map(&:deep_stringify_keys).presence
+        end
+
+        # The name of the skill a {{CharacterSkill2|Page|n}}-style template points at: this
+        # character's own wiki fields, or another character's built skill (nil when it isn't
+        # built yet, or the page isn't a character we know).
+        def referenced_skill_name(kind, page, position)
+          if page.blank? || [character.wiki_en, character.name_en].include?(page)
+            key = if kind == 'support'
+                    position == 1 ? 'sa' : "sa#{position}"
+                  else
+                    "a#{position}"
+                  end
+            return FieldParser.split_name(wiki_params["#{key}_name"]).first.presence
+          end
+
+          @referenced_characters ||= {}
+          other = @referenced_characters.fetch(page) { @referenced_characters[page] = Character.find_by(wiki_en: page) }
+          return if other.nil?
+
+          CharacterSkillVersion.joins(:character_skill)
+                               .where(character_skills: { character_id: other.id, kind: kind, position: position })
+                               .order(:ordinal).pick(:name_en)
+        end
+
+        def effects_for(slot, description, key)
+          effects = effect_parser.parse(description, game_details: game_details(key))
+          return effects unless slot.dig(:attrs, :kind) == 'support'
+
+          element = Extractors::CharacterGridEffectExtractor::CHARACTER_ELEMENT_BY_ID[character.element]
+          return effects if element.blank?
+
+          next_ordinal = effects.filter_map { |effect| effect[:ordinal] }.max.to_i
+          grid_effect_extractor.extract(description, element: element).each_with_index do |effect, index|
+            effects << effect.merge(ordinal: next_ordinal + index + 1, raw: description.to_s[0, 240])
+          end
+          effects
+        end
+
+        # The skill's ability_detail entries ({ id:, category: }): each effect's exact icon variant,
+        # and whether the game shows its status as a buff, debuff or field effect in this skill.
+        def game_details(key)
+          details = data.game_action(key)&.dig('ability_detail')
+          return [] unless details.is_a?(Hash)
+
+          details.flat_map do |category, entries|
+            Array(entries).filter_map do |entry|
+              { id: entry['status'].to_s, category: detail_category(category) } if entry.is_a?(Hash) && entry['status'].present?
+            end
+          end
+        end
+
+        def detail_category(key)
+          case key.to_s
+          when /debuff/i then 'debuff'
+          when /field/i then 'field'
+          else 'buff'
+          end
+        end
+
+        def version_attrs(key, slot:, role:, ordinal:, raw_description_en:, overrides:)
           game = data.game_action(key)
+          name_en = FieldParser.clean_markup(overrides[:name_en] || wiki_params["#{key}_name"] || game&.dig('name_en') || game&.dig('name'))
           jp = data.game_action(key, lang: :jp)
           description = description_for(key)
           ob_levels = FieldParser.parse_ob_levels(wiki_params["#{key}_oblevel"] || wiki_params["#{key}_level"])
           cooldown = FieldParser.parse_cooldown(wiki_params["#{key}_cd"])
           duration = FieldParser.parse_duration_value(wiki_params["#{key}_dur"])
           {
-            name_en: FieldParser.clean_markup(overrides[:name_en] || wiki_params["#{key}_name"] || game&.dig('name_en') || game&.dig('name')),
+            name_en: name_en,
             name_jp: FieldParser.jp_name_for(jp),
             description_en: FieldParser.display_description(raw_description_en),
             description_jp: FieldParser.display_description(FieldParser.clean_description(jp&.dig('comment'))),
             icon: FieldParser.first_icon(wiki_params["#{key}_icon"]),
-            game_icon: game_icon_for(key, game),
+            **game_icon_for(key, game, slot: slot, ordinal: ordinal, name_en: name_en),
             type_color: TYPE_COLORS[wiki_params["#{key}_color"].to_s.strip.downcase],
             cooldown: cooldown[:base],
             initial_cooldown: cooldown[:initial],
@@ -278,13 +357,27 @@ subtitle: subtitle }
           }.merge(overrides.except(:name_en, :description_en))
         end
 
-        # The game asset stem for this version's icon. Prefers game-data
-        # class_name ("625_4"); falls back to a wiki icon already in stem form.
-        def game_icon_for(key, game)
+        # The game asset stem for this version's icon, and where it came from
+        # → { game_icon:, game_icon_source: "game" | "snapshot" | "wiki" | nil }.
+        # Prefers game-data class_name ("625_4"); then the committed icon snapshot
+        # when its entry names the same ability; then a wiki icon already in stem
+        # form. A "wiki" stem is a guess an in-game capture should confirm (PR 5's
+        # icon_fallbacks).
+        def game_icon_for(key, game, slot:, ordinal:, name_en:)
           class_name = game&.dig('class_name').to_s.strip
-          return class_name if class_name.match?(ICON_STEM)
+          return { game_icon: class_name, game_icon_source: 'game' } if class_name.match?(ICON_STEM)
 
-          FieldParser.first_icon(wiki_params["#{key}_icon"]).to_s[WIKI_ICON_STEM, 1]
+          snapshot = snapshot_icon(slot, ordinal, name_en)
+          return { game_icon: snapshot, game_icon_source: 'snapshot' } if snapshot
+
+          stem = FieldParser.first_icon(wiki_params["#{key}_icon"]).to_s[WIKI_ICON_STEM, 1]
+          { game_icon: stem, game_icon_source: stem && 'wiki' }
+        end
+
+        def snapshot_icon(slot, ordinal, name_en)
+          key = { granblue_id: character.granblue_id, style: character.style_swap ? 2 : 1,
+                  kind: slot.dig(:attrs, :kind), position: slot.dig(:attrs, :position), ordinal: ordinal }
+          ::CharacterSkills::IconSnapshot.icon_for(key, name_en: name_en)
         end
 
         def description_for(key)

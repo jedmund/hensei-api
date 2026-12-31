@@ -82,12 +82,14 @@ module PartyDifficulty
       'character' => :pd_character_series_cache,
       'summon' => :pd_summon_series_cache
     }.freeze
+    private_constant :SERIES_CACHE_KEYS
 
     SERIES_MODELS = {
       'weapon' => 'WeaponSeries',
       'character' => 'CharacterSeries',
       'summon' => 'SummonSeries'
     }.freeze
+    private_constant :SERIES_MODELS
 
     ##
     # Batches slug → id lookups for every *_series_match rule into one query
@@ -101,6 +103,7 @@ module PartyDifficulty
       'weapon_series_match' => 'slugs',
       'weapon_tier_match' => 'series_slugs'
     }.freeze
+    private_constant :WEAPON_SERIES_SLUG_SOURCES
 
     def preload_series_caches!
       slugs_by_kind = {
@@ -193,31 +196,11 @@ module PartyDifficulty
 
     def breakdown_for_component(name, comp, rules)
       present = data_for?(name)
-
-      if !present || rules.empty?
-        return {
-          name: name,
-          weight: comp.weight.to_f,
-          present: present,
-          raw_score: nil,
-          weighted_score: nil,
-          fired: []
-        }
-      end
+      return unscored_breakdown(name, comp, present) if !present || rules.empty?
 
       contributions = rules.map { |rule| rule_contribution(rule) }
       max_weight = component_max_weight(comp, contributions)
-
-      if max_weight.zero?
-        return {
-          name: name,
-          weight: comp.weight.to_f,
-          present: present,
-          raw_score: nil,
-          weighted_score: nil,
-          fired: []
-        }
-      end
+      return unscored_breakdown(name, comp, present) if max_weight.zero?
 
       fired = contributions.select { |c| c[:contribution].positive? }
       contribution_sum = fired.sum { |c| c[:contribution] }
@@ -235,6 +218,19 @@ module PartyDifficulty
         max_weight: max_weight.round(2),
         target_max: target_max_set ? comp.target_max.to_f : nil,
         fired: fired.flat_map { |c| fired_entries_for(c) }
+      }
+    end
+
+    # A component that adds nothing to the composite: it has no data or no rules, or
+    # its rules can't score anything.
+    def unscored_breakdown(name, comp, present)
+      {
+        name: name,
+        weight: comp.weight.to_f,
+        present: present,
+        raw_score: nil,
+        weighted_score: nil,
+        fired: []
       }
     end
 
@@ -288,8 +284,9 @@ module PartyDifficulty
       scale = [true, 'true'].include?(params[:scale_by_count])
       max_count = params[:max_count].to_i
       max_count = 1 if max_count <= 0
+      steps = scale ? growth_steps(params[:growth_ratio], max_count) : [1.0]
 
-      max_value = scale ? weight * max_count : weight
+      max_value = weight * steps.sum
 
       if count < min_count
         return { rule: rule, count: count, contribution: 0.0, max: max_value,
@@ -301,6 +298,7 @@ module PartyDifficulty
       # count. raw_score is still clamped to 1.0 to keep things sane when a
       # team fires more matches than the cap.
       effective_factors = scale ? factors : factors.first(1)
+      effective_factors = effective_factors.each_with_index.map { |f, i| f * steps[[i, steps.size - 1].min] }
       contribution = weight * effective_factors.sum
       base_contribution = weight * (effective_factors.first || 0)
 
@@ -312,6 +310,17 @@ module PartyDifficulty
         base_weight: base_contribution,
         scale_by_count: scale
       }
+    end
+
+    # Per-match multipliers for a scaling rule, one per counted match up to
+    # max_count. With a growth_ratio r they form a geometric progression
+    # (1, r, r², …), so each further match is worth r times the one before;
+    # matches past max_count keep the last multiplier. Without one, every
+    # match is worth the same.
+    def growth_steps(ratio, max_count)
+      r = ratio.to_f
+      r = 1.0 unless r > 1.0
+      Array.new(max_count) { |i| r**i }
     end
 
     def safely_factors(impl)
@@ -348,7 +357,7 @@ module PartyDifficulty
     end
 
     def find_tier(score)
-      @difficulties.find { |d| score >= d.min_score.to_f && score <= d.max_score.to_f }
+      @difficulties.find { |d| score.between?(d.min_score.to_f, d.max_score.to_f) }
     end
   end
 end

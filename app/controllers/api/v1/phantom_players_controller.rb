@@ -8,7 +8,7 @@ module Api
       before_action :restrict_access
       before_action :set_crew, except: %i[gw_scores]
       before_action :set_crew_from_user, only: %i[gw_scores]
-      before_action :authorize_crew_member!, only: %i[index confirm_claim decline_claim gw_scores]
+      before_action :authorize_crew_member!, only: %i[index show confirm_claim decline_claim gw_scores]
       before_action :authorize_crew_officer!, only: %i[create bulk_create update destroy assign]
       before_action :set_phantom, only: %i[show update destroy assign confirm_claim decline_claim]
       before_action :set_phantom_for_scores, only: %i[gw_scores]
@@ -49,7 +49,7 @@ module Api
 
         render json: PhantomPlayerBlueprint.render(phantoms, root: :phantom_players), status: :created
       rescue ActiveRecord::RecordInvalid => e
-        render json: { errors: e.record.errors.full_messages }, status: :unprocessable_entity
+        render json: { errors: e.record.errors.full_messages }, status: :unprocessable_content
       end
 
       # PUT /crews/:crew_id/phantom_players/:id
@@ -69,8 +69,8 @@ module Api
 
       # POST /crews/:crew_id/phantom_players/:id/assign
       def assign
-        user = User.find(params[:user_id])
-        @phantom.assign_to(user)
+        user = User.find(params.expect(:user_id))
+        @phantom.assign_to(user, by: current_user)
         render json: PhantomPlayerBlueprint.render(@phantom, view: :with_claimed_by, root: :phantom_player)
       end
 
@@ -91,24 +91,24 @@ module Api
       # GET /crew/phantom_players/:id/gw_scores
       def gw_scores
         # Get all crew GW events to identify gaps
-        all_crew_events = @crew.crew_gw_participations
-                               .joins(:gw_event)
-                               .order('gw_events.event_number DESC')
-                               .pluck('gw_events.id, gw_events.event_number, gw_events.element, gw_events.start_date, gw_events.end_date')
+        all_crew_events = Event.joins(:crew_gw_participations)
+                               .where(crew_gw_participations: { crew_id: @crew.id })
+                               .order(event_number: :desc)
 
         # Get scores for this phantom
         scores_by_event = GwIndividualScore
-                          .joins(crew_gw_participation: :gw_event)
+                          .joins(crew_gw_participation: :event)
                           .where(phantom_player_id: @phantom.id)
-                          .group('gw_events.id')
-                          .pluck('gw_events.id, SUM(gw_individual_scores.score)')
+                          .group('events.id')
+                          .pluck('events.id, SUM(gw_individual_scores.score)')
                           .to_h
 
         # Build event scores with gap markers
-        event_scores = all_crew_events.map do |event_id, event_number, element, start_date, end_date|
-          score = scores_by_event[event_id]
+        event_scores = all_crew_events.map do |event|
+          score = scores_by_event[event.id]
           {
-            gw_event: { id: event_id, event_number: event_number, element: element, start_date: start_date, end_date: end_date },
+            # The blueprint adds advantage_element, the element crew pages show
+            gw_event: GwEventBlueprint.render_as_hash(event),
             total_score: score&.to_i,
             in_crew: score.present?
           }
@@ -126,7 +126,7 @@ module Api
       private
 
       def set_crew
-        @crew = Crew.find(params[:crew_id])
+        @crew = Crew.find(params.expect(:crew_id))
       end
 
       def set_crew_from_user
@@ -135,15 +135,15 @@ module Api
       end
 
       def set_phantom
-        @phantom = @crew.phantom_players.find(params[:id])
+        @phantom = @crew.phantom_players.find(params.expect(:id))
       end
 
       def set_phantom_for_scores
-        @phantom = @crew.phantom_players.find(params[:id])
+        @phantom = @crew.phantom_players.find(params.expect(:id))
       end
 
       def phantom_params
-        params.require(:phantom_player).permit(:name, :granblue_id, :notes, :joined_at, :retired, :retired_at)
+        params.expect(phantom_player: %i[name granblue_id notes joined_at retired retired_at])
       end
 
       def bulk_params

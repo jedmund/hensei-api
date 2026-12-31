@@ -13,12 +13,13 @@ module Api
           }
         end
 
-        fields :difficulty, :order, :section, :extra, :guidebooks, :hl, :unlimited
+        fields :difficulty, :order, :section, :extra, :guidebooks, :hl, :unlimited, :content_mode, :support_summon
       end
 
       # Minimal view for party list cards
       view :list do
-        fields :unlimited
+        # section: cards show clear time and button counts on Event teams only
+        fields :unlimited, :content_mode, :section
       end
 
       view :full do

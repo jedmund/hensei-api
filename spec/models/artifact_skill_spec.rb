@@ -14,7 +14,7 @@ RSpec.describe ArtifactSkill, type: :model do
 
     it 'validates uniqueness of modifier within skill_group' do
       # Create with unique modifier, then try to create duplicate
-      existing = create(:artifact_skill, skill_group: :group_i, modifier: 5000)
+      create(:artifact_skill, skill_group: :group_i, modifier: 5000)
       duplicate = build(:artifact_skill, skill_group: :group_i, modifier: 5000)
       expect(duplicate).not_to be_valid
       expect(duplicate.errors[:modifier]).to include('has already been taken')
@@ -25,11 +25,46 @@ RSpec.describe ArtifactSkill, type: :model do
       different_group = build(:artifact_skill, skill_group: :group_ii, modifier: 5001)
       expect(different_group).to be_valid
     end
+
+    it 'takes only known groups and polarities' do
+      skill = build(:artifact_skill, skill_group: 'group_iv', polarity: 'neutral')
+      expect(skill).not_to be_valid
+      expect(skill.errors.attribute_names).to include(:skill_group, :polarity)
+    end
+
+    it 'needs the modifier to be a positive whole number' do
+      [0, -1, 1.5].each do |modifier|
+        expect(build(:artifact_skill, modifier: modifier)).not_to be_valid
+      end
+      expect(build(:artifact_skill, modifier: 29)).to be_valid
+    end
+
+    it 'takes a numeric or blank growth, negative included' do
+      expect(build(:artifact_skill, growth: 'fast')).not_to be_valid
+      expect(build(:artifact_skill, growth: -1)).to be_valid
+      expect(build(:artifact_skill, growth: nil)).to be_valid
+    end
+
+    it 'takes a score category of 1 to 3, or none' do
+      expect(build(:artifact_skill, score_category: 4)).not_to be_valid
+      [1, 2, 3, nil].each { |category| expect(build(:artifact_skill, score_category: category)).to be_valid }
+    end
+
+    it 'takes up to five base values, numbers or unknown (null)' do
+      [[], [10], [0.2, nil], [1320, 1440, 1560, 1680, 1800]].each do |values|
+        expect(build(:artifact_skill, base_values: values)).to be_valid
+      end
+      [[1, 2, 3, 4, 5, 6], [1, '2'], [{ 'a' => 1 }], 'big'].each do |values|
+        skill = build(:artifact_skill, base_values: values)
+        expect(skill).not_to be_valid
+        expect(skill.errors[:base_values]).to be_present
+      end
+    end
   end
 
   describe 'enums' do
     it 'defines skill_group enum' do
-      expect(ArtifactSkill.skill_groups).to eq(
+      expect(described_class.skill_groups).to eq(
         'group_i' => 1,
         'group_ii' => 2,
         'group_iii' => 3
@@ -37,7 +72,7 @@ RSpec.describe ArtifactSkill, type: :model do
     end
 
     it 'defines polarity enum' do
-      expect(ArtifactSkill.polarities).to eq(
+      expect(described_class.polarities).to eq(
         'positive' => 'positive',
         'negative' => 'negative'
       )
@@ -45,59 +80,72 @@ RSpec.describe ArtifactSkill, type: :model do
   end
 
   describe '.for_slot' do
-    before do
-      # Use unique modifiers that won't conflict with seeded data
-      @group_i_skill = create(:artifact_skill, :group_i, modifier: 6000)
-      @group_ii_skill = create(:artifact_skill, :group_ii, modifier: 6001)
-      @group_iii_skill = create(:artifact_skill, :group_iii, modifier: 6002)
-    end
+    # Use unique modifiers that won't conflict with seeded data
+    let!(:group_i_skill) { create(:artifact_skill, :group_i, modifier: 6000) }
+    let!(:group_ii_skill) { create(:artifact_skill, :group_ii, modifier: 6001) }
+    let!(:group_iii_skill) { create(:artifact_skill, :group_iii, modifier: 6002) }
 
     it 'returns Group I skills for slot 1' do
-      expect(ArtifactSkill.for_slot(1)).to include(@group_i_skill)
-      expect(ArtifactSkill.for_slot(1)).not_to include(@group_ii_skill)
+      expect(described_class.for_slot(1)).to include(group_i_skill)
+      expect(described_class.for_slot(1)).not_to include(group_ii_skill)
     end
 
     it 'returns Group I skills for slot 2' do
-      expect(ArtifactSkill.for_slot(2)).to include(@group_i_skill)
-      expect(ArtifactSkill.for_slot(2)).not_to include(@group_ii_skill)
+      expect(described_class.for_slot(2)).to include(group_i_skill)
+      expect(described_class.for_slot(2)).not_to include(group_ii_skill)
     end
 
     it 'returns Group II skills for slot 3' do
-      expect(ArtifactSkill.for_slot(3)).to include(@group_ii_skill)
-      expect(ArtifactSkill.for_slot(3)).not_to include(@group_i_skill)
+      expect(described_class.for_slot(3)).to include(group_ii_skill)
+      expect(described_class.for_slot(3)).not_to include(group_i_skill)
     end
 
     it 'returns Group III skills for slot 4' do
-      expect(ArtifactSkill.for_slot(4)).to include(@group_iii_skill)
-      expect(ArtifactSkill.for_slot(4)).not_to include(@group_i_skill)
+      expect(described_class.for_slot(4)).to include(group_iii_skill)
+      expect(described_class.for_slot(4)).not_to include(group_i_skill)
     end
   end
 
   describe '.find_skill' do
+    let(:test_skill) { create(:artifact_skill, skill_group: :group_i, modifier: 7000) }
+
     before do
-      ArtifactSkill.clear_cache!
-      @test_skill = create(:artifact_skill, skill_group: :group_i, modifier: 7000)
+      described_class.clear_cache!
+      test_skill
     end
 
     after do
-      ArtifactSkill.clear_cache!
+      described_class.clear_cache!
     end
 
     it 'finds skill by group number and modifier' do
-      ArtifactSkill.clear_cache!
-      found = ArtifactSkill.find_skill(1, 7000)
-      expect(found).to eq(@test_skill)
+      described_class.clear_cache!
+      found = described_class.find_skill(1, 7000)
+      expect(found).to eq(test_skill)
     end
 
     it 'returns nil for non-existent skill' do
-      ArtifactSkill.clear_cache!
-      expect(ArtifactSkill.find_skill(1, 99999)).to be_nil
+      described_class.clear_cache!
+      expect(described_class.find_skill(1, 99999)).to be_nil
     end
 
     it 'caches skills for performance' do
-      ArtifactSkill.clear_cache!
-      ArtifactSkill.find_skill(1, 7000)
-      expect(ArtifactSkill.instance_variable_get(:@cached_skills)).not_to be_nil
+      described_class.clear_cache!
+      described_class.find_skill(1, 7000)
+      expect(described_class.instance_variable_get(:@cached_skills)).not_to be_nil
+    end
+  end
+
+  describe '.find_by_game_name' do
+    after { described_class.clear_cache! }
+
+    it 'sees skills added after clear_cache!' do
+      described_class.clear_cache!
+      expect(described_class.find_by_game_name('Cache Probe')).to be_nil
+      skill = create(:artifact_skill, game_name_en: 'Cache Probe')
+      expect(described_class.find_by_game_name('Cache Probe')).to be_nil
+      described_class.clear_cache!
+      expect(described_class.find_by_game_name('Cache Probe')).to eq(skill)
     end
   end
 

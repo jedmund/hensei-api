@@ -5,22 +5,36 @@ module Api
     class SummonsController < Api::V1::ApiController
       include IdResolvable
       include BatchPreviewable
+      include ImageDownloadOptions
 
-      before_action :set, only: %i[show download_image download_images download_status update raw fetch_wiki]
-      before_action :ensure_editor_role, only: %i[create update validate download_image download_images fetch_wiki batch_preview]
+      # What an editor may write; the admin schema publishes it (GBF-143).
+      PERMITTED = [
+        :granblue_id, :name_en, :name_jp, :summon_id, :rarity, :element, :series,
+        :flb, :ulb, :transcendence, :subaura, :limit,
+        :min_hp, :max_hp, :max_hp_flb, :max_hp_ulb, :max_hp_xlb,
+        :min_atk, :max_atk, :max_atk_flb, :max_atk_ulb, :max_atk_xlb,
+        :max_level,
+        :release_date, :flb_date, :ulb_date, :transcendence_date,
+        :wiki_en, :wiki_ja, :wiki_raw, :gamewith, :kamigame,
+        { nicknames_en: [], nicknames_jp: [], promotions: [] }
+      ].freeze
+
+      before_action :set, only: %i[show download_image download_images download_status update raw fetch_wiki reparse]
+      before_action :ensure_editor_role, only: %i[create update validate download_image download_images download_status fetch_wiki reparse
+                                                  batch_preview raw]
 
       # GET /summons/:id
       def show
-        render json: SummonBlueprint.render(@summon, view: :full)
+        render json: SummonBlueprint.render(@summon, view: :full, source_dates: true)
       end
 
       # POST /summons
       # Creates a new summon record
       def create
-        summon = Summon.new(summon_params)
+        summon = Summon.new(with_wiki_fetch_date(summon_params))
 
         if summon.save
-          render json: SummonBlueprint.render(summon, view: :full), status: :created
+          render json: SummonBlueprint.render(summon, view: :full, source_dates: true), status: :created
         else
           render_validation_error_response(summon)
         end
@@ -29,8 +43,8 @@ module Api
       # PATCH/PUT /summons/:id
       # Updates an existing summon record
       def update
-        if @summon.update(summon_params)
-          render json: SummonBlueprint.render(@summon, view: :full)
+        if @summon.update(with_wiki_fetch_date(update_params, @summon))
+          render json: SummonBlueprint.render(@summon, view: :full, source_dates: true)
         else
           render_validation_error_response(@summon)
         end
@@ -63,20 +77,16 @@ module Api
       # POST /summons/:id/download_image
       # Synchronously downloads a single image for a summon
       def download_image
-        size = params[:size]
+        size = validated_download_size(params[:size], Granblue::Downloaders::SummonDownloader::SIZES)
+        return unless size
+
         transformation = params[:transformation]
         force = params[:force] == true
 
-        # Validate size
-        valid_sizes = Granblue::Downloaders::SummonDownloader::SIZES
-        unless valid_sizes.include?(size)
-          return render json: { error: "Invalid size. Must be one of: #{valid_sizes.join(', ')}" }, status: :unprocessable_entity
-        end
-
         # Validate transformation for summons (none, 02, 03, 04)
         valid_transformations = [nil, '', '02', '03', '04']
-        if transformation.present? && !valid_transformations.include?(transformation)
-          return render json: { error: 'Invalid transformation. Must be one of: 02, 03, 04 (or empty for base)' }, status: :unprocessable_entity
+        if transformation.present? && valid_transformations.exclude?(transformation)
+          return render json: { error: 'Invalid transformation. Must be one of: 02, 03, 04 (or empty for base)' }, status: :unprocessable_content
         end
 
         # Build variant ID - summons don't have suffix for base
@@ -110,11 +120,15 @@ module Api
       # POST /summons/:id/download_images
       # Triggers async image download for a summon
       def download_images
+        size = validated_download_size(params.dig(:options, :size) || 'all',
+                                       Granblue::Downloaders::SummonDownloader::SIZES, allow_all: true)
+        return unless size
+
         # Queue the download job
         DownloadSummonImagesJob.perform_later(
           @summon.id,
           force: params.dig(:options, :force) == true,
-          size: params.dig(:options, :size) || 'all'
+          size: size
         )
 
         # Set initial status
@@ -157,7 +171,7 @@ module Api
         wiki_data = params[:wiki_data] || {}
 
         unless wiki_pages.is_a?(Array) && wiki_pages.any?
-          return render json: { error: 'wiki_pages must be a non-empty array' }, status: :unprocessable_entity
+          return render json: { error: 'wiki_pages must be a non-empty array' }, status: :unprocessable_content
         end
 
         # Limit to 10 pages
@@ -173,22 +187,10 @@ module Api
       # POST /summons/:id/fetch_wiki
       # Fetches and stores wiki data for this summon
       def fetch_wiki
-        unless @summon.wiki_en.present?
-          return render json: { error: 'No wiki page configured for this summon' }, status: :unprocessable_entity
-        end
+        return render json: { error: 'No wiki page configured for this summon' }, status: :unprocessable_content if @summon.wiki_en.blank?
 
         begin
-          wiki_text = Granblue::Parsers::Wiki.new.fetch(@summon.wiki_en)
-
-          # Handle redirects
-          redirect_match = wiki_text.match(/#REDIRECT \[\[(.*?)\]\]/)
-          if redirect_match
-            redirect_target = redirect_match[1]
-            @summon.update!(wiki_en: redirect_target)
-            wiki_text = Granblue::Parsers::Wiki.new.fetch(redirect_target)
-          end
-
-          @summon.update!(wiki_raw: wiki_text)
+          Granblue::WikiFetcher.new.fetch_and_store(@summon)
           render json: SummonBlueprint.render(@summon, view: :raw)
         rescue Granblue::WikiError => e
           render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
@@ -198,6 +200,20 @@ module Api
         end
       end
 
+      # POST /summons/:id/reparse
+      # Re-parses the stored wikitext into structured rows; refetch=true fetches fresh wikitext first.
+      def reparse
+        Granblue::EntityReparser.new(@summon, refetch: params[:refetch] == 'true').reparse
+        render json: SummonBlueprint.render(@summon.reload, view: :full, source_dates: true)
+      rescue Granblue::WikiFetcher::MissingPageError, Granblue::EntityReparser::MissingWikiRawError => e
+        render json: { error: e.message }, status: :unprocessable_content
+      rescue Granblue::WikiError => e
+        render json: { error: "Failed to fetch wiki data: #{e.message}" }, status: :bad_gateway
+      rescue StandardError => e
+        Rails.logger.error "[SUMMONS] Reparse error for #{@summon.id}: #{e.message}"
+        render json: { error: "Failed to re-parse: #{e.message}" }, status: :internal_server_error
+      end
+
       private
 
       def set
@@ -205,17 +221,17 @@ module Api
         render_not_found_response('summon') unless @summon
       end
 
+      # The edit form sends back the wikitext it loaded, so a blank wiki_raw means
+      # it failed to load, not a deliberate clear: keep the stored text.
+      def update_params
+        attrs = summon_params
+        return attrs unless attrs.key?(:wiki_raw)
+
+        attrs[:wiki_raw].blank? && @summon.source_sha256(:wiki_raw) ? attrs.except(:wiki_raw) : attrs
+      end
+
       def summon_params
-        params.require(:summon).permit(
-          :granblue_id, :name_en, :name_jp, :summon_id, :rarity, :element, :series,
-          :flb, :ulb, :transcendence, :subaura, :limit,
-          :min_hp, :max_hp, :max_hp_flb, :max_hp_ulb, :max_hp_xlb,
-          :min_atk, :max_atk, :max_atk_flb, :max_atk_ulb, :max_atk_xlb,
-          :max_level,
-          :release_date, :flb_date, :ulb_date, :transcendence_date,
-          :wiki_en, :wiki_ja, :wiki_raw, :gamewith, :kamigame,
-          nicknames_en: [], nicknames_jp: [], promotions: []
-        )
+        params.expect(summon: [*PERMITTED])
       end
     end
   end

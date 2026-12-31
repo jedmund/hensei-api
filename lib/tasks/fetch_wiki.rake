@@ -1,83 +1,50 @@
 namespace :granblue do
   desc <<~DESC
-    Fetch and store raw wiki data for objects (Character, Weapon, Summon).
+    Fetch and store raw wiki data (wiki_raw) for Characters, Weapons or Summons.
+    One gbf.wiki request per row, at least 2s apart (Granblue::WikiThrottle).
 
     Usage:
-      rake granblue:fetch_wiki_data                     # Fetch all Characters (default)
-      rake granblue:fetch_wiki_data type=Weapon         # Fetch all Weapons
-      rake granblue:fetch_wiki_data type=Summon         # Fetch all Summons
-      rake granblue:fetch_wiki_data type=Character id=5 # Fetch specific Character by ID
-      rake granblue:fetch_wiki_data force=true          # Force re-download even if data exists
+      rake granblue:fetch_wiki_data                         # all Characters without wiki_raw (default)
+      rake granblue:fetch_wiki_data type=Weapon             # Weapons (or Summon)
+      rake granblue:fetch_wiki_data id=3040252000           # one granblue_id (both style rows)
+      rake granblue:fetch_wiki_data ids=3040252000,3040164000
+      rake granblue:fetch_wiki_data rarity=3                # SSR only; rarity=1,2 for R and SR
+      rake granblue:fetch_wiki_data force=true              # also refetch rows that have wiki_raw
+      rake granblue:fetch_wiki_data delay=3.0               # seconds between requests (default and minimum 2.0)
+      rake granblue:fetch_wiki_data changed_out=tmp/changed.txt  # write the changed granblue_ids, one per line
+      rake granblue:fetch_wiki_data build=shadow            # Characters: build the changed ones afterwards (or build=write)
+
+    Prints a summary: fetched (unchanged = same text as stored, changed), skipped, errors,
+    and the changed granblue_ids. Character writes don't queue a build per row; without
+    build= the task prints the build command to run next.
   DESC
   task fetch_wiki_data: :environment do
-    # Get parameters from environment
+    ActiveRecord::Base.logger.level = Logger::WARN if ActiveRecord::Base.logger && ENV['debug'] != 'true'
+
     type = (ENV['type'] || 'Character').classify
-    id = ENV['id']
-    force = ENV['force'] == 'true'
-
-    # Validate object type
     valid_types = %w[Character Weapon Summon]
-    unless valid_types.include?(type)
-      puts "Error: Invalid type '#{type}'. Must be one of: #{valid_types.join(', ')}"
-      exit 1
+    abort "Error: Invalid type '#{type}'. Must be one of: #{valid_types.join(', ')}" unless valid_types.include?(type)
+
+    begin
+      ids = CharacterSkills::SourceFetch.ids([ENV.fetch('id', nil), ENV.fetch('ids', nil)].compact.join(','))
+      rarities = CharacterSkills::SourceFetch.rarities(ENV.fetch('rarity', nil))
+      build = CharacterSkills::SourceFetch.build_mode(ENV.fetch('build', nil))
+    rescue CharacterSkills::SourceFetch::OptionError => e
+      abort "Error: #{e.message}"
     end
+    abort 'Error: build= only applies to type=Character.' if build && type != 'Character'
 
-    # Get the class from the type string
-    klass = type.constantize
+    delay = Granblue::WikiThrottle.clamp(ENV['delay'].presence, warn: method(:puts))
+    fetch = Granblue::WikiDataFetch.new(type.constantize, ids: ids, rarities: rarities,
+                                                          force: ENV['force'] == 'true', delay: delay)
 
-    # Setup query - either all objects or specific one
-    query = id.present? ? klass.where(granblue_id: id) : klass.all
-
-    errors = []
-    count = 0
-
-    query.find_each do |object|
-      # Skip objects that already have wiki_raw if force is not set
-      if object.wiki_raw.present? && !force
-        puts "Skipping #{object.name_en} (already has wiki_raw)."
-        next
-      end
-
-      # If the object doesn't have a wiki page specified, skip
-      if object.wiki_en.blank?
-        puts "Skipping #{object.name_en} (no wiki_en set)."
-        next
-      end
-
-      begin
-        # 1) Fetch raw wikitext from the wiki
-        wiki_text = Granblue::Parsers::Wiki.new.fetch(object.wiki_en)
-
-        # 2) Check if the page is a redirect
-        redirect_match = wiki_text.match(/#REDIRECT \[\[(.*?)\]\]/)
-        if redirect_match
-          redirect_target = redirect_match[1]
-          # Update object to new wiki_en so we don't keep fetching the old page
-          object.update!(wiki_en: redirect_target)
-          # Fetch again with the new page name
-          wiki_text = Granblue::Parsers::Wiki.new.fetch(redirect_target)
-        end
-        puts wiki_text
-
-        # 3) Save raw wiki text in the object record (stamp fetch time on
-        #    types that track it — currently only Weapon).
-        attrs = { wiki_raw: wiki_text }
-        attrs[:wiki_raw_fetched_at] = Time.current if object.respond_to?(:wiki_raw_fetched_at)
-        object.update!(attrs)
-        puts "Saved wiki data for #{object.name_en} (#{object.id})"
-        count += 1
-      rescue StandardError => e
-        errors << { object_id: object.id, type: type, error: e.message }
-        puts "Error fetching data for #{object.name_en}: #{e.message}"
-      end
+    summary = Character.without_skill_build { Summon.without_aura_build { Weapon.without_skill_build { fetch.call } } }
+    if type == 'Character'
+      CharacterSkills::SourceFetch.finish(summary, build: build, changed_out: ENV['changed_out'].presence)
+    elsif ENV['changed_out'].present?
+      summary.write_changed(ENV['changed_out'])
     end
-
-    if errors.any?
-      puts "#{errors.size} #{type.pluralize} had errors:"
-      errors.each { |err| puts "  - #{err[:type]} ##{err[:object_id]} => #{err[:error]}" }
-    else
-      puts "Wiki data fetch complete for #{count} #{type.pluralize} with no errors!"
-    end
+    puts 'Next: bin/rails granblue:build_summon_auras mode=shadow (then mode=write)' if type == 'Summon'
   end
 
   desc <<~DESC
@@ -89,18 +56,23 @@ namespace :granblue do
       rake granblue:refresh_stale_wiki_data            # all missing/stale weapons
       rake granblue:refresh_stale_wiki_data days=30    # also any weapon updated in last 30 days
       rake granblue:refresh_stale_wiki_data limit=50   # cap the batch
-      rake granblue:refresh_stale_wiki_data delay=1.0  # seconds between requests (default 0.5)
+      rake granblue:refresh_stale_wiki_data delay=3.0  # seconds between requests (default and minimum 2.0)
   DESC
   task refresh_stale_wiki_data: :environment do
     days  = ENV['days'].presence&.to_i
     limit = ENV['limit'].presence&.to_i
-    delay = (ENV['delay'].presence || '0.5').to_f
+    delay = Granblue::WikiThrottle.clamp(ENV['delay'].presence, warn: method(:puts))
 
-    base = Weapon.where.not(wiki_en: [nil, ''])
-    stale = base.where(
-      "wiki_raw IS NULL OR wiki_raw = '' OR wiki_raw_fetched_at IS NULL OR latest_date > wiki_raw_fetched_at"
+    # The stored page is the weapon's wiki_raw source (D35).
+    page = Weapon.owned_sources(:wiki_raw).where('sources.owner_id = weapons.id')
+    stale_sql = 'NOT EXISTS (:page) OR EXISTS (:undated) OR EXISTS (:older)'
+    stale_sql += ' OR weapons.latest_date > :since' if days
+    stale = Weapon.where.not(wiki_en: [nil, '']).where(
+      stale_sql,
+      page: page.select(1), undated: page.where(fetched_at: nil).select(1),
+      older: page.where('weapons.latest_date > sources.fetched_at').select(1),
+      since: days ? days.days.ago.to_date : nil
     )
-    stale = stale.or(base.where('latest_date > ?', days.days.ago.to_date)) if days
 
     weapons = (limit ? stale.limit(limit) : stale).to_a
     total = weapons.size
@@ -110,12 +82,8 @@ namespace :granblue do
     count = 0
     weapons.each_with_index do |weapon, i|
       begin
-        wiki_text = Granblue::Parsers::Wiki.new.fetch(weapon.wiki_en)
-        if (redirect = wiki_text.match(/#REDIRECT \[\[(.*?)\]\]/))
-          weapon.update!(wiki_en: redirect[1])
-          wiki_text = Granblue::Parsers::Wiki.new.fetch(redirect[1])
-        end
-        weapon.update!(wiki_raw: wiki_text, wiki_raw_fetched_at: Time.current)
+        # also refreshes the stored sources; the deploy build picks the weapons up
+        Weapon.without_skill_build { Granblue::WikiFetcher.new(delay: delay).fetch_and_store(weapon) }
         count += 1
         puts "  (#{i + 1}/#{total}) #{weapon.name_en}"
       rescue StandardError => e
@@ -127,5 +95,29 @@ namespace :granblue do
 
     puts "Refreshed #{count}/#{total} weapons. Errors: #{errors.size}"
     errors.each { |e| puts "  - #{e}" }
+  end
+
+  desc <<~DESC
+    Refetch summon pages that are likely older than gbf.wiki (SummonAuras::StalePages): no
+    stored page, latest_date after the fetch, aura tiers short of the summon's max uncap, or a
+    transcendable summon without stage-5 tiers. Each stored page rebuilds that summon's auras.
+    Runs weekly too (SummonAuras::RefreshStalePagesJob).
+
+    Usage:
+      rake granblue:refresh_stale_summon_pages              # refetch every stale summon
+      rake granblue:refresh_stale_summon_pages dry_run=true # list them only
+      rake granblue:refresh_stale_summon_pages limit=20 delay=3.0
+  DESC
+  task refresh_stale_summon_pages: :environment do
+    ActiveRecord::Base.logger.level = Logger::WARN if ActiveRecord::Base.logger
+    if ENV['dry_run'] == 'true'
+      stale = SummonAuras::StalePages.scope.to_a
+      puts "#{stale.size} stale summon pages:"
+      stale.each { |s| puts "  #{s.granblue_id} #{s.name_en}" }
+      next
+    end
+
+    delay = Granblue::WikiThrottle.clamp(ENV['delay'].presence, warn: method(:puts))
+    SummonAuras::StalePages.refresh(limit: ENV['limit'].presence&.to_i, delay: delay)
   end
 end

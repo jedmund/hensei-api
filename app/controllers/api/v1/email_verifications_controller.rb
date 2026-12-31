@@ -6,14 +6,14 @@ module Api
       skip_before_action :current_user, only: [:update]
       before_action :doorkeeper_authorize!, only: [:create]
 
+      limit_requests 'verify-submit', to: 10, within: 15.minutes, only: :update, by: -> { rate_limit_email_key }
+
       # POST /email_verifications - resend verification email (authenticated)
       def create
         user = current_user
         return render json: { message: 'Email already verified.' }, status: :ok if user.email_verified?
 
-        if user.verification_token_cooldown?
-          return render json: { error: 'Please wait before requesting another email.' }, status: :too_many_requests
-        end
+        return render json: { error: 'Please wait before requesting another email.' }, status: :too_many_requests if user.verification_token_cooldown?
 
         raw_token = user.generate_verification_token!
         SendEmailVerificationJob.perform_later(user.id, raw_token)

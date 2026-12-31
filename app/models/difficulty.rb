@@ -11,19 +11,15 @@ class Difficulty < ApplicationRecord
   validate :max_score_greater_than_min_score
   validate :tier_coverage_complete
 
-  after_save :bump_ruleset_version
   after_destroy :bump_ruleset_version
+  after_save :bump_ruleset_version
 
   scope :ordered, -> { order(:sort_order, :min_score) }
 
   def self.for_score(score)
     return nil if score.nil?
 
-    ordered.detect { |d| score >= d.min_score && score <= d.max_score }
-  end
-
-  def blueprint
-    DifficultyBlueprint
+    ordered.detect { |d| score.between?(d.min_score, d.max_score) }
   end
 
   # The set of all tiers must tile [0, 100] with no overlaps and no gaps wider

@@ -3,8 +3,13 @@
 module Api
   module V1
     class BulletsController < Api::V1::ApiController
-      before_action :doorkeeper_authorize!, only: %i[create update destroy download_image download_images]
-      before_action :ensure_editor_role, only: %i[create update destroy download_image download_images]
+      include ImageDownloadOptions
+
+      # What an editor may write; the admin schema publishes it (GBF-143).
+      PERMITTED = %i[name_en name_jp effect_en effect_jp granblue_id slug bullet_type atk hits_all order].freeze
+
+      before_action :doorkeeper_authorize!, only: %i[create update destroy download_image download_images download_status]
+      before_action :ensure_editor_role, only: %i[create update destroy download_image download_images download_status]
       before_action :set_bullet, only: %i[download_image download_images download_status]
 
       # GET /bullets
@@ -50,8 +55,12 @@ module Api
         bullet = find_bullet
         return render_not_found_response('bullet') unless bullet
 
-        bullet.destroy
-        head :no_content
+        if bullet.destroy
+          head :no_content
+        else
+          render json: { error: 'This bullet is loaded on weapons and cannot be deleted.' },
+                 status: :unprocessable_content
+        end
       end
 
       # POST /bullets/:id/download_image
@@ -59,9 +68,7 @@ module Api
         size = params[:size]
         force = [true, 'true'].include?(params[:force])
 
-        unless %w[square].include?(size)
-          return render json: { error: "Invalid size. Must be 'square'" }, status: :bad_request
-        end
+        return render json: { error: "Invalid size. Must be 'square'" }, status: :bad_request unless %w[square].include?(size)
 
         service = BulletImageDownloadService.new(@bullet, force: force, size: size, storage: :s3)
         result = service.download
@@ -69,7 +76,7 @@ module Api
         if result.success?
           render json: { success: true, images: result.images }
         else
-          render json: { success: false, error: result.error }, status: :unprocessable_entity
+          render json: { success: false, error: result.error }, status: :unprocessable_content
         end
       end
 
@@ -77,7 +84,9 @@ module Api
       def download_images
         options = params[:options] || {}
         force = [true, 'true'].include?(options[:force])
-        size = options[:size] || 'all'
+        size = validated_download_size(options[:size] || 'all',
+                                       Granblue::Downloaders::BulletDownloader::SIZES, allow_all: true)
+        return unless size
 
         DownloadBulletImagesJob.perform_later(@bullet.id, force: force, size: size)
 
@@ -101,14 +110,13 @@ module Api
       end
 
       def set_bullet
-        @bullet = Bullet.find(params[:id])
+        @bullet = Bullet.find(params.expect(:id))
       rescue ActiveRecord::RecordNotFound
         render_not_found_response('bullet')
       end
 
       def bullet_params
-        params.permit(:name_en, :name_jp, :effect_en, :effect_jp, :granblue_id,
-                      :slug, :bullet_type, :atk, :hits_all, :order)
+        params.permit(*PERMITTED)
       end
     end
   end

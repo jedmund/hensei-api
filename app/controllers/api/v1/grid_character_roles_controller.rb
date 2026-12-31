@@ -3,8 +3,18 @@
 module Api
   module V1
     class GridCharacterRolesController < ApiController
+      include UploadSizeLimit
+
+      # What an editor may write; the admin schema publishes it (GBF-143).
+      PERMITTED = %i[name_en name_jp sort_order].freeze
+
       ICON_MAX_DIMENSION = 128
+      ICON_MAX_BYTES = 256 * 1024
+      # Base64 adds about a third to the icon, plus the JSON around it.
+      UPLOAD_REQUEST_MAX_BYTES = 512 * 1024
       ICON_S3_PREFIX = 'images/grid_character_roles'
+
+      limit_upload_size UPLOAD_REQUEST_MAX_BYTES, only: :upload_icon
 
       before_action :doorkeeper_authorize!, only: %i[create update destroy reorder upload_icon]
       before_action :ensure_editor_role, only: %i[create update destroy reorder upload_icon]
@@ -48,24 +58,24 @@ module Api
         head :no_content
       rescue ActiveRecord::InvalidForeignKey
         render json: { error: 'Cannot delete a role that is in use. Reassign affected items first.' },
-               status: :unprocessable_entity
+               status: :unprocessable_content
       end
 
       # POST /grid_character_roles/reorder
       # Body: { roles: [{ id: <uuid>, sort_order: <int> }, ...] }
       def reorder
         entries = params[:roles]
-        return render json: { error: 'roles array required' }, status: :unprocessable_entity if entries.blank?
+        return render json: { error: 'roles array required' }, status: :unprocessable_content if entries.blank?
 
         # Validate the whole batch before opening the transaction so a bad id in
         # entry N doesn't roll back the N-1 successful updates and leave the
         # caller without a usable error.
-        requested_ids = entries.map { |e| e[:id] }
+        requested_ids = entries.pluck(:id)
         known_ids = GridCharacterRole.where(id: requested_ids).pluck(:id)
         missing = requested_ids - known_ids
         unless missing.empty?
           return render json: { error: 'unknown role ids', ids: missing },
-                        status: :unprocessable_entity
+                        status: :unprocessable_content
         end
 
         GridCharacterRole.transaction do
@@ -81,11 +91,11 @@ module Api
       # Body: { image: <base64-png>, filename: <string> }
       def upload_icon
         image_data = params[:image]
-        return render json: { error: 'No image data provided' }, status: :unprocessable_entity if image_data.blank?
+        return render json: { error: 'No image data provided' }, status: :unprocessable_content if image_data.blank?
 
         decoded = Base64.decode64(image_data)
-        validation_error = validate_icon(decoded)
-        return render json: { error: validation_error }, status: :unprocessable_entity if validation_error
+        result = IconUploadValidator.call(decoded, max_dimension: ICON_MAX_DIMENSION, max_bytes: ICON_MAX_BYTES)
+        return render json: { error: result.error }, status: :unprocessable_content unless result.valid?
 
         s3_key = "#{ICON_S3_PREFIX}/#{@role.id}.png"
         aws = AwsService.new
@@ -113,7 +123,7 @@ module Api
       end
 
       def role_params
-        params.require(:grid_character_role).permit(:name_en, :name_jp, :sort_order)
+        params.permit(*PERMITTED)
       end
 
       def next_sort_order
@@ -125,29 +135,6 @@ module Api
 
         Rails.logger.warn "[GRID_CHARACTER_ROLES] Unauthorized access attempt by user #{current_user&.id}"
         render json: { error: 'Unauthorized - Editor role required' }, status: :unauthorized
-      end
-
-      # Returns nil on valid icon, otherwise an error message string.
-      def validate_icon(decoded)
-        return 'Icon must be a PNG' unless decoded.start_with?("\x89PNG\r\n\x1A\n".b)
-
-        Tempfile.create(['role_icon', '.png']) do |tmp|
-          tmp.binmode
-          tmp.write(decoded)
-          tmp.flush
-
-          # The PNG magic-byte check above is already sufficient for type; this
-          # MiniMagick handle is here for the dimension check.
-          image = MiniMagick::Image.open(tmp.path)
-
-          if image.width > ICON_MAX_DIMENSION || image.height > ICON_MAX_DIMENSION
-            return "Icon must be #{ICON_MAX_DIMENSION}x#{ICON_MAX_DIMENSION} or smaller"
-          end
-        end
-
-        nil
-      rescue MiniMagick::Invalid
-        'Icon could not be read as an image'
       end
     end
   end

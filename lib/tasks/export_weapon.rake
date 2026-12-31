@@ -18,16 +18,16 @@ namespace :granblue do
       size = args[:size]
 
       # Include weapon model
-      Dir.glob("#{Rails.root}/app/models/weapon.rb").each { |file| require file }
+      Dir.glob(Rails.root.join('app/models/weapon.rb').to_s).each { |file| require file }
 
       # Set up filepath
-      dir = "#{Rails.root}/export/"
+      dir = Rails.root.join('export/').to_s
       filename = "#{dir}/weapon-#{size}.txt"
-      FileUtils.mkdir(dir) unless Dir.exist?(dir)
+      FileUtils.mkdir_p(dir)
 
       # Write to file
       File.open(filename, 'w') do |f|
-        Weapon.all.each do |w|
+        Weapon.find_each do |w|
           f.write("#{build_weapon_url(w.granblue_id.to_s, size)} \n")
         end
       end

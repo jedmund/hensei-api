@@ -58,7 +58,7 @@ module Api
             meta: { created: result.created.size }
           ), status: :ok
         else
-          render json: { errors: result.errors }, status: :unprocessable_entity
+          render json: { errors: result.errors }, status: :unprocessable_content
         end
       end
 
@@ -68,7 +68,7 @@ module Api
       # username so the route is consistent with other user-keyed endpoints.
       def set_target_user
         identifier = params[:user_id].to_s
-        @target_user = User.find_by('lower(username) = ?', identifier.downcase) ||
+        @target_user = User.with_username(identifier).first ||
                        User.find_by(id: identifier)
         return if @target_user
 
@@ -85,17 +85,17 @@ module Api
       end
 
       def set_support_summon_for_write
-        @support_summon = current_user.support_summons.find(params[:id])
+        @support_summon = current_user.support_summons.find(params.expect(:id))
       rescue ActiveRecord::RecordNotFound
         render json: { error: 'Support summon not found' }, status: :not_found
       end
 
       def support_summon_params
-        params.require(:support_summon).permit(:collection_summon_id, :section, :position, :required)
+        params.expect(support_summon: %i[collection_summon_id section position required])
       end
 
       def import_params
-        params.permit(support_summons: [:gbf_section, :position, :granblue_id, :level])
+        params.permit(support_summons: %i[gbf_section position granblue_id level])
       end
     end
   end

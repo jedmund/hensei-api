@@ -4,6 +4,8 @@ class CrewMembership < ApplicationRecord
   belongs_to :crew
   belongs_to :user
   has_many :gw_individual_scores, dependent: :nullify
+  has_many :claimed_phantom_players, class_name: 'PhantomPlayer', foreign_key: :claimed_from_membership_id,
+                                     dependent: :nullify, inverse_of: :claimed_from_membership
 
   enum :role, { member: 0, vice_captain: 1, captain: 2 }
 
@@ -19,9 +21,9 @@ class CrewMembership < ApplicationRecord
 
   # Members who were active during a date range (either still active, or retired after the end date)
   # Uses joined_at (editable) instead of created_at (system timestamp) for historical accuracy
-  scope :active_during, ->(start_date, end_date) {
+  scope :active_during, lambda { |start_date, end_date|
     where('retired = false OR retired_at >= ?', start_date)
-      .where('joined_at <= ?', end_date)
+      .where(joined_at: ..end_date)
   }
 
   def retire!
@@ -30,10 +32,6 @@ class CrewMembership < ApplicationRecord
 
   def officer?
     captain? || vice_captain?
-  end
-
-  def blueprint
-    CrewMembershipBlueprint
   end
 
   private
@@ -45,9 +43,9 @@ class CrewMembership < ApplicationRecord
   def one_active_crew_per_user
     return if retired
 
-    if CrewMembership.where(user_id: user_id, retired: false).where.not(id: id).exists?
-      errors.add(:user, 'can only be in one active crew')
-    end
+    return unless CrewMembership.where(user_id: user_id, retired: false).where.not(id: id).exists?
+
+    errors.add(:user, 'can only be in one active crew')
   end
 
   def captain_limit

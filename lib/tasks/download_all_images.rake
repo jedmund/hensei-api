@@ -10,18 +10,21 @@ namespace :granblue do
   #   rake granblue:download_all_images\[weapon\]
   # @example Download all character images
   #   rake granblue:download_all_images\[character\]
+  # @example Backfill only the gacha (draw animation) art for weapons and summons, straight to S3
+  #   rake granblue:download_all_images\[weapon,4,gacha,false,s3\]
+  #   rake granblue:download_all_images\[summon,4,gacha,false,s3\]
   task :download_all_images, %i[object threads size force storage] => :environment do |_t, args|
     require 'parallel'
     require 'logger'
 
-    timestamp = Time.now.strftime('%Y%m%d_%H%M%S')
+    timestamp = Time.now.getlocal.strftime('%Y%m%d_%H%M%S')
     log_path = Rails.root.join('log', "download_#{args[:object]}_#{timestamp}.log")
     logger = Logger.new(log_path)
     logger.level = Logger::INFO
 
     # Load downloader classes
     require_relative '../granblue/downloaders/base_downloader'
-    Dir[Rails.root.join('lib', 'granblue', 'downloaders', '*.rb')].each { |file| require file }
+    Rails.root.glob('lib/granblue/downloaders/*.rb').each { |file| require file }
 
     object = args[:object]
     specified_size = args[:size]

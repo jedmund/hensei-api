@@ -7,7 +7,9 @@ module Api
 
       def create
         party_id = favorite_params[:party_id]
-        Party.find(party_id)
+        party = Party.find(party_id)
+        # A party the user can't see answers exactly like an unknown id.
+        raise ActiveRecord::RecordNotFound unless party.viewable_by?(current_user, admin_mode: admin_mode)
 
         raise Api::V1::UnauthorizedError unless current_user
         raise Api::V1::FavoriteAlreadyExistsError if Favorite.where(user_id: current_user.id,
@@ -20,7 +22,7 @@ module Api
 
         @favorite.save!
         render json: FavoriteBlueprint.render(@favorite, root: :favorite),
-                      status: :created
+               status: :created
       end
 
       def destroy
@@ -41,11 +43,11 @@ module Api
       private
 
       def set_party
-        @party = Party.where('id = ?', params[:party_id]).first
+        @party = Party.find_by(id: params[:party_id])
       end
 
       def favorite_params
-        params.require(:favorite).permit(:party_id)
+        params.expect(favorite: [:party_id])
       end
     end
   end

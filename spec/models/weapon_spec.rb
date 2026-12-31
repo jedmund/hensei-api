@@ -3,6 +3,75 @@
 require 'rails_helper'
 
 RSpec.describe Weapon, type: :model do
+  describe 'validations' do
+    def errors_on(attrs)
+      weapon = build(:weapon, attrs)
+      weapon.valid?
+      weapon.errors
+    end
+
+    it 'accepts the factory weapon' do
+      expect(build(:weapon)).to be_valid
+    end
+
+    it 'requires a 10-digit granblue_id' do
+      [nil, '', '104000001', '10400000011', '104000000a', "1040000001\n"].each do |id|
+        expect(errors_on(granblue_id: id)[:granblue_id]).to be_present, "expected #{id.inspect} to be invalid"
+      end
+    end
+
+    it 'requires a unique granblue_id' do
+      existing = create(:weapon)
+      expect(errors_on(granblue_id: existing.granblue_id)[:granblue_id]).to include('has already been taken')
+    end
+
+    it 'requires name_en' do
+      expect(errors_on(name_en: '')[:name_en]).to include("can't be blank")
+    end
+
+    it 'accepts only GranblueEnums rarities, elements and proficiencies' do
+      expect(errors_on(rarity: 4)[:rarity]).to be_present
+      expect(errors_on(rarity: nil)[:rarity]).to be_present
+      expect(errors_on(element: 7)[:element]).to be_present
+      expect(errors_on(element: nil)[:element]).to be_present
+      expect(errors_on(proficiency: 0)[:proficiency]).to be_present
+      expect(errors_on(proficiency: 11)[:proficiency]).to be_present
+    end
+
+    it 'accepts the Null element of element-changeable weapons' do
+      expect(build(:weapon, element: GranblueEnums::ELEMENTS[:Null])).to be_valid
+    end
+
+    it 'takes non-negative whole numbers, or nothing, for levels and stats' do
+      expect(build(:weapon, max_awakening_level: nil, min_hp: nil, max_atk_ulb: 0)).to be_valid
+      expect(errors_on(max_hp: -1)[:max_hp]).to be_present
+      expect(errors_on(max_level: 1.5)[:max_level]).to be_present
+    end
+
+    it 'takes nothing, or a whole number from 1, for the awakening level' do
+      expect(build(:weapon, max_awakening_level: 1)).to be_valid
+      expect(errors_on(max_awakening_level: 0)[:max_awakening_level]).to be_present
+      expect(errors_on(max_awakening_level: 2.5)[:max_awakening_level]).to be_present
+    end
+  end
+
+  describe 'element_variant_ids' do
+    it 'accepts element ids mapped to 10-digit weapon ids, or nothing' do
+      expect(build(:weapon, element_variant_ids: { '1' => '1040804100', '6' => '1040804500' })).to be_valid
+      expect(build(:weapon, element_variant_ids: nil)).to be_valid
+      expect(build(:weapon, element_variant_ids: {})).to be_valid
+    end
+
+    it 'rejects anything else' do
+      [{ '7' => '1040804100' }, { '1' => '1040804100_02' }, { '1' => '../1040804100' }, { '1' => 1_040_804_100 },
+       ['1040804100']].each do |ids|
+        weapon = build(:weapon, element_variant_ids: ids)
+        expect(weapon).not_to be_valid, "expected #{ids.inspect} to be invalid"
+        expect(weapon.errors[:element_variant_ids]).to be_present
+      end
+    end
+  end
+
   describe 'associations' do
     it { is_expected.to have_many(:weapon_awakenings) }
     it { is_expected.to have_many(:awakenings).through(:weapon_awakenings) }
@@ -155,7 +224,7 @@ RSpec.describe Weapon, type: :model do
       create(:weapon_key_series, weapon_key: emblem_key, weapon_series: ccw_series)
     end
 
-    context 'replica CCW' do
+    context 'with a replica CCW' do
       let(:weapon) { create(:weapon, weapon_series: ccw_series, weapon_series_variant: replica_variant) }
 
       it 'supports weapon keys' do
@@ -171,7 +240,7 @@ RSpec.describe Weapon, type: :model do
       end
     end
 
-    context 'forge CCW' do
+    context 'with a forge CCW' do
       let(:weapon) { create(:weapon, weapon_series: ccw_series, weapon_series_variant: forge_variant) }
 
       it 'does not support weapon keys' do
@@ -272,26 +341,26 @@ RSpec.describe Weapon, type: :model do
     let!(:flash_and_legend_weapon) { create(:weapon, promotions: [flash_value, legend_value]) }
 
     it '.by_promotion filters by promotion value' do
-      expect(Weapon.by_promotion(flash_value)).to include(flash_weapon, flash_and_legend_weapon)
-      expect(Weapon.by_promotion(flash_value)).not_to include(legend_weapon, premium_weapon)
+      expect(described_class.by_promotion(flash_value)).to include(flash_weapon, flash_and_legend_weapon)
+      expect(described_class.by_promotion(flash_value)).not_to include(legend_weapon, premium_weapon)
     end
 
     it '.in_premium returns weapons with Premium promotion' do
-      expect(Weapon.in_premium).to include(premium_weapon)
-      expect(Weapon.in_premium).not_to include(flash_weapon, legend_weapon)
+      expect(described_class.in_premium).to include(premium_weapon)
+      expect(described_class.in_premium).not_to include(flash_weapon, legend_weapon)
     end
 
     it '.flash_exclusive returns flash weapons that are NOT legend' do
-      expect(Weapon.flash_exclusive).to include(flash_weapon)
-      expect(Weapon.flash_exclusive).not_to include(flash_and_legend_weapon)
+      expect(described_class.flash_exclusive).to include(flash_weapon)
+      expect(described_class.flash_exclusive).not_to include(flash_and_legend_weapon)
     end
   end
 
   describe 'forge chain' do
     describe '#compute_forge_chain_fields' do
       it 'auto-computes forge_chain_id and forge_order on save' do
-        base = create(:weapon, granblue_id: 'chain_base')
-        forged = create(:weapon, granblue_id: 'chain_child', forged_from: 'chain_base')
+        base = create(:weapon, granblue_id: '1049900001')
+        forged = create(:weapon, granblue_id: '1049900002', forged_from: '1049900001')
 
         forged.reload
         expect(forged.forge_chain_id).to eq(base.id)
@@ -305,15 +374,15 @@ RSpec.describe Weapon, type: :model do
 
     describe '#no_circular_forge_chain' do
       it 'allows a valid forge chain' do
-        create(:weapon, granblue_id: 'forge_base_1')
-        forged = build(:weapon, granblue_id: 'forge_child_1', forged_from: 'forge_base_1')
+        create(:weapon, granblue_id: '1049900003')
+        forged = build(:weapon, granblue_id: '1049900004', forged_from: '1049900003')
         expect(forged).to be_valid
       end
 
       it 'rejects a circular forge chain' do
-        weapon_a = create(:weapon, granblue_id: 'circular_a', forged_from: nil)
-        create(:weapon, granblue_id: 'circular_b', forged_from: 'circular_a')
-        weapon_a.forged_from = 'circular_b'
+        weapon_a = create(:weapon, granblue_id: '1049900005', forged_from: nil)
+        create(:weapon, granblue_id: '1049900006', forged_from: '1049900005')
+        weapon_a.forged_from = '1049900006'
         expect(weapon_a).not_to be_valid
         expect(weapon_a.errors[:forged_from]).to include('creates a circular forge chain')
       end
@@ -321,8 +390,8 @@ RSpec.describe Weapon, type: :model do
 
     describe '#forged_from_weapon' do
       it 'returns the weapon it was forged from' do
-        base = create(:weapon, granblue_id: 'from_base_1')
-        forged = create(:weapon, forged_from: 'from_base_1')
+        base = create(:weapon, granblue_id: '1049900007')
+        forged = create(:weapon, forged_from: '1049900007')
         expect(forged.forged_from_weapon).to eq(base)
       end
 
@@ -330,6 +399,46 @@ RSpec.describe Weapon, type: :model do
         weapon = build(:weapon, forged_from: nil)
         expect(weapon.forged_from_weapon).to be_nil
       end
+    end
+  end
+
+  describe '#max_uncap_level and #max_transcendence_step' do
+    it 'reaches 3 with no uncaps' do
+      item = build(:weapon, flb: false, ulb: false, transcendence: false)
+      expect([item.max_uncap_level, item.max_transcendence_step]).to eq([3, 0])
+    end
+
+    it 'reaches 4 with FLB' do
+      item = build(:weapon, flb: true, ulb: false, transcendence: false)
+      expect([item.max_uncap_level, item.max_transcendence_step]).to eq([4, 0])
+    end
+
+    it 'reaches 5 with ULB' do
+      item = build(:weapon, flb: true, ulb: true, transcendence: false)
+      expect([item.max_uncap_level, item.max_transcendence_step]).to eq([5, 0])
+    end
+
+    it 'reaches 6 and step 5 with transcendence' do
+      item = build(:weapon, :transcendable)
+      expect([item.max_uncap_level, item.max_transcendence_step]).to eq([6, 5])
+    end
+  end
+
+  describe '#default_uncap_level' do
+    let(:weapon) { build(:weapon, flb: true, ulb: true, extra: true, extra_prerequisite: 4) }
+
+    it 'starts at the max in a main slot' do
+      expect(weapon.default_uncap_level(0)).to eq(5)
+      expect(weapon.default_uncap_level).to eq(5)
+    end
+
+    it 'starts at the extra prerequisite in an extra slot' do
+      expect(weapon.default_uncap_level('10')).to eq(4)
+    end
+
+    it 'never goes past the max' do
+      weapon.extra_prerequisite = 6
+      expect(weapon.default_uncap_level(9)).to eq(5)
     end
   end
 end

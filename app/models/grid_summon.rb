@@ -11,7 +11,11 @@
 # @!attribute [r] party
 #   @return [Party] the associated party.
 class GridSummon < ApplicationRecord
-  belongs_to :summon, foreign_key: :summon_id, primary_key: :id
+  include SolomonisSealable
+
+  # The support (friend) summon's position.
+  FRIEND_POSITION = 6
+  belongs_to :summon, primary_key: :id
 
   belongs_to :party,
              inverse_of: :summons
@@ -19,14 +23,50 @@ class GridSummon < ApplicationRecord
 
   has_many :substitutions, as: :grid, dependent: :destroy
   has_many :substitute_of, class_name: 'Substitution', as: :substitute_grid, dependent: :destroy
-  validates_presence_of :party
+  validates :party, presence: true # rubocop:disable Rails/RedundantPresenceValidationOnBelongsTo -- keeps the "can't be blank" message
+
+  # The aura this summon gives the team, at its uncap level and transcendence step: the
+  # main and support summons give their main aura, every other slot its sub aura. The same
+  # rule and tier choice as the calculator (GridDamage::SummonAuras). nil when the summon
+  # has no aura for its slot.
+  def active_aura
+    return unless summon
+
+    slot = GridDamage::SummonAuras.slot_for(self)
+    GridDamage::SummonAuras.best_row(summon.auras.select { |aura| aura.slot == slot },
+                                     uncap: uncap_level.to_i, transcendence_step: transcendence_step.to_i)
+  end
+
+  # An aura that scales with the main allies' weapon groups reaches its cap at this many
+  # groups, so a tier that states only its cap gives cap / 5 per group (Grand Order: 20% at
+  # 0-3★ for Max 100%, 40% at 4-5★ for Max 200%, 10% DEF for Max 50%).
+  WEAPON_GROUPS_AT_CAP = 5
+
+  # For an active aura that scales with the main allies' weapon specialties (Grand Order):
+  # { weapon_groups:, effects: [{ target:, value: }], bonus_at:, bonus_active: }. Each
+  # effect's value is groups × its per-group amount, up to its cap. bonus_at is the group
+  # count the tier's bonus needs (nil when the tier has none). nil for other auras.
+  def active_aura_scaling
+    aura = active_aura
+    return unless aura&.condition == 'per_weapon_group' && party
+
+    groups = party.main_weapon_group_count
+    scaling = aura.scaling || {}
+    effects = Array(scaling['effects']).map do |effect|
+      cap = effect['max']&.to_f
+      per_group = effect['value']&.to_f || (cap && (cap / WEAPON_GROUPS_AT_CAP))
+      { target: effect['target'], value: per_group && [groups * per_group, cap].compact.min }
+    end
+    bonus_at = scaling['bonus_at']
+    { weapon_groups: groups, effects: effects, bonus_at: bonus_at, bonus_active: bonus_at.present? && groups >= bonus_at }
+  end
 
   # Associations the nested blueprint walks. Reused by controllers and the
   # polymorphic substitute-grid preloader so a single source of truth keeps
   # them in sync as the blueprint evolves.
   NESTED_BLUEPRINT_PRELOADS = [
     :collection_summon,
-    { summon: :summon_series }
+    { summon: %i[summon_series auras] }
   ].freeze
 
   # Orphan status scopes
@@ -35,6 +75,7 @@ class GridSummon < ApplicationRecord
 
   # Validate that position is provided.
   validates :position, presence: true
+  validates :description, rich_text_description: true, if: :description_changed?
   validate :compatible_with_position, on: :create, unless: :is_substitute?
 
   # Validate that uncap_level is present and numeric, transcendence_step is optional but must be numeric if present.
@@ -45,8 +86,10 @@ class GridSummon < ApplicationRecord
   validate :validate_uncap_level_based_on_summon_flags
 
   validate :no_conflicts, on: :create, unless: :is_substitute?
+  validate :no_friend_summon_on_solomonis_party, unless: :is_substitute?
 
   before_validation :set_default_uncap_level, on: :create
+  before_validation :set_slot_flags, unless: :is_substitute?
 
   after_create :increment_party_counter, unless: :is_substitute?
   after_destroy :decrement_party_counter, unless: :is_substitute?
@@ -58,11 +101,31 @@ class GridSummon < ApplicationRecord
   attr_accessor :owned
 
   ##
-  # Returns the blueprint for rendering the grid summon.
+  # Whether this summon starts an Evoking Solomonis expedition unsealed: only
+  # the main summon does.
   #
-  # @return [GridSummonBlueprint] the blueprint class for grid summons.
-  def blueprint
-    GridSummonBlueprint
+  # @return [Boolean]
+  def solomonis_starting_slot?(justice: false) # rubocop:disable Lint/UnusedMethodArgument
+    main? || position.to_i == -1
+  end
+
+  ##
+  # Sets an uncap from a request: a level past the summon's max is lowered to
+  # it, and a transcendence step on a summon that can transcend raises the
+  # level to the max. A summon that can't transcend stays at step 0.
+  #
+  # @param uncap_level [Integer, String, nil]
+  # @param transcendence_step [Integer, String, nil]
+  # @return [void]
+  def apply_uncap(uncap_level:, transcendence_step:)
+    max_level = summon.max_uncap_level
+    transcending = summon.transcendence && transcendence_step.present?
+    raise_to_max = uncap_level.to_i > max_level || (transcending && transcendence_step.to_i.positive?)
+
+    assign_attributes(
+      uncap_level: raise_to_max ? max_level : uncap_level,
+      transcendence_step: transcending ? [transcendence_step.to_i, UncapTiers::MAX_TRANSCENDENCE_STEP].min : 0
+    )
   end
 
   ##
@@ -88,7 +151,7 @@ class GridSummon < ApplicationRecord
   # @param fields [Array<String>, nil] optional list of camelCase keys to sync
   # @return [Boolean] true if sync was performed, false if no collection link
   def sync_from_collection!(fields: nil)
-    return false unless collection_summon.present?
+    return false if collection_summon.blank?
 
     columns = sync_columns_for(fields)
     return true if columns.empty?
@@ -103,7 +166,7 @@ class GridSummon < ApplicationRecord
   # @param fields [Array<String>, nil] optional list of camelCase keys to sync
   # @return [Boolean] true if sync was performed, false if no collection link
   def sync_to_collection!(fields: nil)
-    return false unless collection_summon.present?
+    return false if collection_summon.blank?
 
     columns = sync_columns_for(fields)
     return true if columns.empty?
@@ -124,7 +187,7 @@ class GridSummon < ApplicationRecord
   # Returns the list of fields that differ from the linked collection summon.
   # Uses camelCase keys matching the frontend's grid item shape.
   def out_of_sync_fields
-    return [] unless collection_summon.present?
+    return [] if collection_summon.blank?
 
     fields = []
     fields << 'uncapLevel' if uncap_level != collection_summon.uncap_level
@@ -144,9 +207,10 @@ class GridSummon < ApplicationRecord
     return unless summon&.limit
 
     party.summons.find do |grid_summon|
-      return unless grid_summon.id
+      # Skip records that aren't persisted yet
+      next false unless grid_summon.id
 
-      grid_summon if summon.id == grid_summon.summon.id
+      summon.id == grid_summon.summon.id
     end
   end
 
@@ -162,6 +226,17 @@ class GridSummon < ApplicationRecord
     self.uncap_level ||= 0
   end
 
+  # The main and friend flags follow the slot: -1 is the main summon, 6 the friend. Imports,
+  # remixes and moves then can't leave a sub summon flagged main, or a main summon unflagged.
+  def set_slot_flags
+    return if position.nil?
+
+    self.main = position.to_i == -1
+    self.friend = position.to_i == FRIEND_POSITION
+  end
+
+  # Hand-rolled counter cache: one SQL increment, no Party callbacks.
+  # rubocop:disable Rails/SkipsModelValidations
   def increment_party_counter
     Party.increment_counter(:summons_count, party_id)
   end
@@ -169,10 +244,14 @@ class GridSummon < ApplicationRecord
   def decrement_party_counter
     Party.decrement_counter(:summons_count, party_id)
   end
+  # rubocop:enable Rails/SkipsModelValidations
 
   def recompute_party_boost!
     return if is_substitute?
-    return unless main? || friend?
+    # a summon moved out of the main or friend slot changes the boost too
+    return unless main? || friend? || main_before_last_save || friend_before_last_save
+    # destroying the party destroys its summons; there's nothing left to recompute
+    return unless Party.exists?(party_id)
 
     party.reload
     party.recompute_boost!
@@ -241,14 +320,24 @@ class GridSummon < ApplicationRecord
   end
 
   ##
+  # Evoking Solomonis is single-player: there is no support summon.
+  #
+  # @return [void]
+  def no_friend_summon_on_solomonis_party
+    return unless party&.solomonis?
+    return unless friend? || position.to_i == FRIEND_POSITION
+
+    errors.add(:friend, 'summons are not used in Evoking Solomonis')
+  end
+
+  ##
   # Validates whether the grid summon can be added to the desired position.
   #
-  # Sub summon positions (5+) require the summon to have subaura.
-  # Friend summons are exempt from this check.
+  # Sub summon positions (4 and 5) require the summon to have subaura.
   #
   # @return [void]
   def compatible_with_position
-    return unless summon && !friend && position.to_i.in?(4..5) && !summon.subaura
+    return unless summon && position.to_i.in?(4..5) && !summon.subaura
 
     errors.add(:position, 'must have subaura for position')
   end

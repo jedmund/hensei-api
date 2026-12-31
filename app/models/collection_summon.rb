@@ -5,7 +5,9 @@ class CollectionSummon < ApplicationRecord
   has_many :grid_summons, dependent: :nullify
   has_many :support_summons, dependent: :destroy
 
-  before_destroy :orphan_grid_items
+  # prepend: must run before dependent: :nullify clears the foreign key, or it
+  # finds no grid items to mark orphaned.
+  before_destroy :orphan_grid_items, prepend: true
 
   validates :uncap_level, inclusion: { in: 0..6 }
   validates :transcendence_step, inclusion: { in: 0..10 }
@@ -19,11 +21,11 @@ class CollectionSummon < ApplicationRecord
   scope :support_eligible, -> { joins(:summon).where(summons: { support_eligible: true }) }
   scope :transcended, -> { where('transcendence_step > 0') }
   scope :max_uncapped, -> { where(uncap_level: 5) }
-  scope :by_name, ->(query) {
-    joins(:summon).where("summons.name_en ILIKE :q OR summons.name_jp ILIKE :q", q: "%#{sanitize_sql_like(query)}%")
+  scope :by_name, lambda { |query|
+    joins(:summon).where('summons.name_en ILIKE :q OR summons.name_jp ILIKE :q', q: "%#{sanitize_sql_like(query)}%")
   }
 
-  scope :sorted_by, ->(sort_key, locale = 'en') {
+  scope :sorted_by, lambda { |sort_key, locale = 'en'|
     name_col = locale == 'ja' ? 'summons.name_jp' : 'summons.name_en'
     case sort_key
     when 'name_asc'
@@ -46,28 +48,26 @@ class CollectionSummon < ApplicationRecord
       joins(:summon).order(uncap_level: :asc)
                     .order(Arel.sql('summons.transcendence ASC'))
                     .order(transcendence_step: :asc)
+    when 'release_date_desc'
+      joins(:summon).order(Arel.sql('summons.latest_date DESC NULLS LAST'))
+    when 'release_date_asc'
+      joins(:summon).order(Arel.sql('summons.latest_date ASC NULLS LAST'))
     else
       order(created_at: :desc)
     end
   }
 
-  def blueprint
-    Api::V1::CollectionSummonBlueprint
-  end
-
   private
 
   def validate_transcendence_requirements
-    return unless transcendence_step.present? && transcendence_step > 0
+    return unless transcendence_step.present? && transcendence_step.positive?
 
-    if uncap_level < 5
-      errors.add(:transcendence_step, "requires uncap level 5 (current: #{uncap_level})")
-    end
+    errors.add(:transcendence_step, "requires uncap level 5 (current: #{uncap_level})") if uncap_level < 5
 
     # Some summons might not support transcendence
-    if summon.present? && !summon.transcendence
-      errors.add(:transcendence_step, "not available for this summon")
-    end
+    return unless summon.present? && !summon.transcendence
+
+    errors.add(:transcendence_step, 'not available for this summon')
   end
 
   ##

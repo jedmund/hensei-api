@@ -10,10 +10,12 @@ module PartyQueryingConcern
     Party.includes(
       { raid: :group },
       :job,
+      :difficulty,
+      :solomonis_expedition,
       { user: { active_crew_membership: :crew } },
-      { characters: [:character, :awakening] },
-      { weapons: [:weapon, :awakening] },
-      { summons: :summon }
+      { characters: %i[character awakening] },
+      { weapons: [{ weapon: :weapon_series }, :awakening] },
+      { summons: { summon: :summon_series } }
     )
   end
 
@@ -22,6 +24,7 @@ module PartyQueryingConcern
     Party.includes(
       { raid: :group },
       :job,
+      :solomonis_expedition,
       { user: { active_crew_membership: :crew } },
       :skill0,
       :skill1,
@@ -31,7 +34,7 @@ module PartyQueryingConcern
       :guidebook2,
       :guidebook3,
       { characters: [{ character: :character_series_records }, :grid_artifact, :awakening] },
-      { weapons: [{ weapon: [:weapon_series, :weapon_series_variant], collection_weapon: {} }, :awakening] },
+      { weapons: [{ weapon: %i[weapon_series weapon_series_variant], collection_weapon: {} }, :awakening] },
       { summons: [{ summon: :summon_series }, :collection_summon] }
     )
   end
@@ -46,13 +49,9 @@ module PartyQueryingConcern
 
   # Returns a remixed party name based on the current party name and current_user language.
   def remixed_name(name)
-    blanked_name = { en: name.blank? ? 'Untitled team' : name, ja: name.blank? ? '無名の編成' : name }
-    if current_user
-      case current_user.language
-      when 'en' then "Remix of #{blanked_name[:en]}"
-      when 'ja' then "#{blanked_name[:ja]}のリミックス"
-      else "Remix of #{blanked_name[:en]}"
-      end
+    blanked_name = { en: name.presence || 'Untitled team', ja: name.presence || '無名の編成' }
+    if current_user&.language == 'ja'
+      "#{blanked_name[:ja]}のリミックス"
     else
       "Remix of #{blanked_name[:en]}"
     end

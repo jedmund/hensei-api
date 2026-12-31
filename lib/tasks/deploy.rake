@@ -26,7 +26,7 @@ namespace :deploy do
     Rake::Task['deploy:parse_summons'].invoke
     puts
 
-    # Step 4: Parse characters from wiki_raw for season/series/gacha_available
+    # Step 4: Parse characters from wiki_raw for season/series
     puts 'Step 4: Parsing characters from wiki_raw...'
     Rake::Task['deploy:parse_characters'].invoke
     puts
@@ -40,15 +40,17 @@ namespace :deploy do
   task parse_weapons: :environment do
     overwrite = ENV['OVERWRITE'] == 'true'
 
-    weapons = Weapon.where.not(wiki_raw: [nil, ''])
+    weapons = Weapon.with_source(:wiki_raw)
     weapons = weapons.where(promotions: []) unless overwrite
 
     total = weapons.count
     updated = 0
     skipped = 0
-    puts "  Found #{total} weapons to process#{overwrite ? ' (overwrite mode)' : ''}"
+    puts "  Found #{total} weapons to process#{' (overwrite mode)' if overwrite}"
 
-    weapons.find_each.with_index do |weapon, index|
+    # Only the wikitext is read: load just that source with each batch.
+    loaded = weapons.find_in_batches.lazy.flat_map { |batch| Weapon.preload_sources(batch, kinds: :wiki_raw) }
+    loaded.each_with_index do |weapon, index|
       print "\r  Processing #{index + 1}/#{total}: #{weapon.name_en.to_s.truncate(40)}".ljust(80)
 
       obtain = extract_wiki_field(weapon.wiki_raw, 'obtain')
@@ -59,7 +61,7 @@ namespace :deploy do
 
       promotions = promotions_from_obtain(obtain)
       if promotions.present?
-        weapon.update_column(:promotions, promotions)
+        weapon.update_columns(promotions: promotions, updated_at: Time.current)
         updated += 1
       end
     end
@@ -72,15 +74,17 @@ namespace :deploy do
   task parse_summons: :environment do
     overwrite = ENV['OVERWRITE'] == 'true'
 
-    summons = Summon.where.not(wiki_raw: [nil, ''])
+    summons = Summon.with_source(:wiki_raw)
     summons = summons.where(promotions: []) unless overwrite
 
     total = summons.count
     updated = 0
     skipped = 0
-    puts "  Found #{total} summons to process#{overwrite ? ' (overwrite mode)' : ''}"
+    puts "  Found #{total} summons to process#{' (overwrite mode)' if overwrite}"
 
-    summons.find_each.with_index do |summon, index|
+    # Only the wikitext is read: load just that source with each batch.
+    loaded = summons.find_in_batches.lazy.flat_map { |batch| Summon.preload_sources(batch, kinds: :wiki_raw) }
+    loaded.each_with_index do |summon, index|
       print "\r  Processing #{index + 1}/#{total}: #{summon.name_en.to_s.truncate(40)}".ljust(80)
 
       obtain = extract_wiki_field(summon.wiki_raw, 'obtain')
@@ -91,7 +95,7 @@ namespace :deploy do
 
       promotions = promotions_from_obtain(obtain)
       if promotions.present?
-        summon.update_column(:promotions, promotions)
+        summon.update_columns(promotions: promotions, updated_at: Time.current)
         updated += 1
       end
     end
@@ -100,19 +104,21 @@ namespace :deploy do
     puts "  Updated: #{updated}, Skipped (no obtain): #{skipped}"
   end
 
-  desc 'Parse characters from wiki_raw to populate season/series/gacha_available. Options: OVERWRITE=true'
+  desc 'Parse characters from wiki_raw to populate season/series. Options: OVERWRITE=true'
   task parse_characters: :environment do
     overwrite = ENV['OVERWRITE'] == 'true'
 
-    characters = Character.where.not(wiki_raw: [nil, ''])
+    characters = Character.with_source(:wiki_raw)
     characters = characters.where(series: [], season: nil) unless overwrite
 
     total = characters.count
     updated = 0
     skipped = 0
-    puts "  Found #{total} characters to process#{overwrite ? ' (overwrite mode)' : ''}"
+    puts "  Found #{total} characters to process#{' (overwrite mode)' if overwrite}"
 
-    characters.find_each.with_index do |character, index|
+    # Only the wikitext is read: load just that source with each batch.
+    loaded = characters.find_in_batches.lazy.flat_map { |batch| Character.preload_sources(batch, kinds: :wiki_raw) }
+    loaded.each_with_index do |character, index|
       print "\r  Processing #{index + 1}/#{total}: #{character.name_en.to_s.truncate(40)}".ljust(80)
 
       wiki_series = extract_wiki_field(character.wiki_raw, 'series')
@@ -120,13 +126,12 @@ namespace :deploy do
 
       series = series_from_wiki(wiki_series, obtain, character.wiki_en)
       season = season_from_wiki(obtain, character.wiki_en)
-      gacha_available = gacha_available_from_wiki(wiki_series, obtain)
 
       if series.present? || season.present?
         character.update_columns(
           series: series,
           season: season,
-          gacha_available: gacha_available
+          updated_at: Time.current
         )
         updated += 1
       else
@@ -144,20 +149,13 @@ namespace :deploy do
     return nil if wiki_raw.blank?
 
     wiki_raw.each_line do |line|
-      if line.start_with?("|#{field}=")
-        return line.sub("|#{field}=", '').strip
-      end
+      return line.sub("|#{field}=", '').strip if line.start_with?("|#{field}=")
     end
     nil
   end
 
-  def promotions_from_obtain(obtain)
-    return [] if obtain.blank?
-
-    mapping = Granblue::Parsers::Wiki.promotions
-    obtain.downcase.split(',').map(&:strip).filter_map do |value|
-      mapping[value]
-    end.uniq.sort
+  def promotions_from_obtain(obtain) # rubocop:disable Rails/Delegate -- a rake helper on main, where delegate is undefined
+    Granblue::Parsers::Wiki.promotions_from_obtain(obtain)
   end
 
   def series_from_wiki(wiki_series, obtain, wiki_en)
@@ -170,15 +168,15 @@ namespace :deploy do
 
     # Additional from obtain
     obtain = obtain.to_s.downcase
-    series << 2 if obtain.include?('grand') && !series.include?(2)
-    series << 3 if obtain.include?('zodiac') && !series.include?(3)
+    series << 2 if obtain.include?('grand') && series.exclude?(2)
+    series << 3 if obtain.include?('zodiac') && series.exclude?(3)
 
     # Seasonal from page name
-    series << 10 if (wiki_en.include?('summer') || wiki_en.include?('swimsuit')) && !series.include?(10)
-    series << 11 if wiki_en.include?('yukata') && !series.include?(11)
-    series << 12 if wiki_en.include?('valentine') && !series.include?(12)
-    series << 13 if wiki_en.include?('halloween') && !series.include?(13)
-    series << 14 if wiki_en.include?('formal') && !series.include?(14)
+    series << 10 if (wiki_en.include?('summer') || wiki_en.include?('swimsuit')) && series.exclude?(10)
+    series << 11 if wiki_en.include?('yukata') && series.exclude?(11)
+    series << 12 if wiki_en.include?('valentine') && series.exclude?(12)
+    series << 13 if wiki_en.include?('halloween') && series.exclude?(13)
+    series << 14 if wiki_en.include?('formal') && series.exclude?(14)
 
     series.uniq.sort
   end
@@ -197,24 +195,14 @@ namespace :deploy do
     1 if obtain.present? && (obtain.include?('premium') || obtain.include?('flash') || obtain.include?('legend'))
   end
 
-  def gacha_available_from_wiki(wiki_series, obtain)
-    wiki_series = wiki_series.to_s.downcase.strip
-    obtain = obtain.to_s.downcase
-
-    # Non-gacha series
-    return false if %w[eternal evoker archangel event promo collab].include?(wiki_series)
-
-    # Check obtain for gacha indicators
-    %w[premium flash legend classic grand zodiac valentine summer halloween holiday formal].any? { |g| obtain.include?(g) }
-  end
-
-  desc 'Post-deployment tasks: Run migrations, import data, download images, and rebuild search indices. Options: TEST=true for test mode, VERBOSE=true for verbose output, STORAGE=local|s3|both'
+  desc 'Post-deployment tasks: Run migrations, import data, download images, and rebuild search indices. ' \
+       'Options: TEST=true for test mode, VERBOSE=true for verbose output, STORAGE=local|s3|both'
   task post_deployment: :environment do
     include LoggingHelper
 
     # Load all required files
-    Dir[Rails.root.join('lib', 'post_deployment', '**', '*.rb')].each { |file| require file }
-    Dir[Rails.root.join('lib', 'granblue', '**', '*.rb')].each { |file| require file }
+    Rails.root.glob('lib/post_deployment/**/*.rb').each { |file| require file }
+    Rails.root.glob('lib/granblue/**/*.rb').each { |file| require file }
 
     # Ensure Rails environment is loaded
     Rails.application.eager_load!
@@ -228,7 +216,6 @@ namespace :deploy do
       # Execute the deployment tasks
       manager = PostDeployment::Manager.new(options)
       manager.run
-
     rescue StandardError => e
       display_error(e)
       exit 1
@@ -255,9 +242,7 @@ namespace :deploy do
   def parse_storage_option
     storage = (ENV['STORAGE'] || 'both').to_sym
 
-    unless [:local, :s3, :both].include?(storage)
-      raise ArgumentError, 'Invalid STORAGE option. Must be one of: local, s3, both'
-    end
+    raise ArgumentError, 'Invalid STORAGE option. Must be one of: local, s3, both' unless %i[local s3 both].include?(storage)
 
     storage
   end
@@ -265,15 +250,15 @@ namespace :deploy do
   def display_configuration(options)
     log_header('Configuration', '-')
     puts "\n"
-    display_status("Test mode", options[:test_mode])
-    display_status("Verbose output", options[:verbose])
-    display_status("Process all", options[:force])
+    display_status('Test mode', options[:test_mode])
+    display_status('Verbose output', options[:verbose])
+    display_status('Process all', options[:force])
     puts "Storage mode:\t#{options[:storage]}"
     puts "\n"
   end
 
   def display_status(label, enabled)
-    status = enabled ? "✅ Enabled" : "❌ Disabled"
+    status = enabled ? '✅ Enabled' : '❌ Disabled'
     puts "#{label}:\t#{status}"
   end
 

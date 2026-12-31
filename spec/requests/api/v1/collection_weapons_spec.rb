@@ -15,11 +15,14 @@ RSpec.describe 'Collection Weapons API', type: :request do
   let(:weapon_key) { create(:weapon_key) }
 
   describe 'GET /api/v1/users/:user_id/collection/weapons' do
-    let(:weapon1) { create(:weapon) }
-    let(:weapon2) { create(:weapon) }
-    let!(:collection_weapon1) { create(:collection_weapon, user: user, weapon: weapon1, uncap_level: 5) }
-    let!(:collection_weapon2) { create(:collection_weapon, user: user, weapon: weapon2, uncap_level: 3) }
-    let!(:other_user_weapon) { create(:collection_weapon, user: other_user) }
+    let(:first_weapon) { create(:weapon) }
+    let(:second_weapon) { create(:weapon) }
+
+    before do
+      create(:collection_weapon, user: user, weapon: first_weapon, uncap_level: 5)
+      create(:collection_weapon, user: user, weapon: second_weapon, uncap_level: 3)
+      create(:collection_weapon, user: other_user)
+    end
 
     it 'returns the current user\'s collection weapons' do
       get "/api/v1/users/#{user.id}/collection/weapons", headers: headers
@@ -40,32 +43,32 @@ RSpec.describe 'Collection Weapons API', type: :request do
     end
 
     it 'supports filtering by weapon' do
-      get "/api/v1/users/#{user.id}/collection/weapons", params: { weapon_id: weapon1.id }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/weapons", params: { weapon_id: first_weapon.id }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       weapons = json['weapons']
       expect(weapons.length).to eq(1)
-      expect(weapons.first['weapon']['id']).to eq(weapon1.id)
+      expect(weapons.first['weapon']['id']).to eq(first_weapon.id)
     end
 
     it 'supports filtering by both element and rarity' do
-      fire_ssr = create(:weapon, element: 0, rarity: 4)
-      water_ssr = create(:weapon, element: 1, rarity: 4)
-      fire_sr = create(:weapon, element: 0, rarity: 3)
+      fire_ssr = create(:weapon, element: 0, rarity: 3)
+      water_ssr = create(:weapon, element: 4, rarity: 3)
+      fire_sr = create(:weapon, element: 0, rarity: 2)
 
       create(:collection_weapon, user: user, weapon: fire_ssr)
       create(:collection_weapon, user: user, weapon: water_ssr)
       create(:collection_weapon, user: user, weapon: fire_sr)
 
-      get "/api/v1/users/#{user.id}/collection/weapons", params: { element: 0, rarity: 4 }, headers: headers
+      get "/api/v1/users/#{user.id}/collection/weapons", params: { element: 0, rarity: 3 }, headers: headers
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
       weapons = json['weapons']
       expect(weapons.length).to eq(1)
       expect(weapons.first['weapon']['element']).to eq(0)
-      expect(weapons.first['weapon']['rarity']).to eq(4)
+      expect(weapons.first['weapon']['rarity']).to eq(3)
     end
 
     it 'returns forbidden for private collection without authentication' do
@@ -88,7 +91,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).to include(unowned_wpn1.id, unowned_wpn2.id)
       expect(returned_ids).not_to include(owned_wpn.id)
     end
@@ -103,7 +106,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).not_to include(owned_wpn.id)
       expect(json['meta']['count']).to eq(0)
     end
@@ -117,7 +120,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).to include(unowned_wpn.id)
       expect(returned_ids).not_to include(owned_wpn.id)
     end
@@ -132,7 +135,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
     it 'filters by element in unowned mode' do
       fire_wpn = create(:weapon, element: 0)
-      water_wpn = create(:weapon, element: 1)
+      water_wpn = create(:weapon, element: 4)
       owned_fire_wpn = create(:weapon, element: 0)
       create(:collection_weapon, user: user, weapon: owned_fire_wpn)
 
@@ -141,7 +144,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).to include(fire_wpn.id)
       expect(returned_ids).not_to include(water_wpn.id)
       expect(returned_ids).not_to include(owned_fire_wpn.id)
@@ -157,7 +160,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).to include(matching_wpn.id)
       expect(returned_ids).not_to include(other_wpn.id)
     end
@@ -171,7 +174,7 @@ RSpec.describe 'Collection Weapons API', type: :request do
 
       expect(response).to have_http_status(:ok)
       json = response.parsed_body
-      returned_ids = json['weapons'].map { |w| w['id'] }
+      returned_ids = json['weapons'].pluck('id')
       expect(returned_ids).not_to include(owned_wpn.id)
       expect(json['meta']['count']).to eq(0)
     end
@@ -245,11 +248,11 @@ RSpec.describe 'Collection Weapons API', type: :request do
         collection_weapon: { awakening_id: character_awakening.id }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/weapons', params: invalid_attributes.to_json, headers: headers
-      }.not_to change(CollectionWeapon, :count)
+      end.not_to change(CollectionWeapon, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('must be a weapon awakening')
     end
@@ -259,27 +262,29 @@ RSpec.describe 'Collection Weapons API', type: :request do
         collection_weapon: { uncap_level: 3, transcendence_step: 5 }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/weapons', params: invalid_attributes.to_json, headers: headers
-      }.not_to change(CollectionWeapon, :count)
+      end.not_to change(CollectionWeapon, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('requires uncap level 5')
     end
 
     it 'creates weapon with AX skills' do
+      ax_weapon = create(:weapon, :with_ax)
       ax_atk = WeaponStatModifier.find_by(slug: 'ax_atk') ||
                create(:weapon_stat_modifier, :ax_atk)
-      ax_hp = WeaponStatModifier.find_by(slug: 'ax_hp') ||
-              create(:weapon_stat_modifier, :ax_hp)
+      ax_ca_dmg = WeaponStatModifier.find_by(slug: 'ax_ca_dmg') ||
+                  create(:weapon_stat_modifier, :ax_ca_dmg)
 
       ax_attributes = valid_attributes.deep_merge(
         collection_weapon: {
+          weapon_id: ax_weapon.id,
           ax_modifier1_id: ax_atk.id,
           ax_strength1: 3.5,
-          ax_modifier2_id: ax_hp.id,
-          ax_strength2: 2.0
+          ax_modifier2_id: ax_ca_dmg.id,
+          ax_strength2: 4.0
         }
       )
 
@@ -293,21 +298,23 @@ RSpec.describe 'Collection Weapons API', type: :request do
     end
 
     it 'returns error with incomplete AX skills' do
+      ax_weapon = create(:weapon, :with_ax)
       ax_atk = WeaponStatModifier.find_by(slug: 'ax_atk') ||
                create(:weapon_stat_modifier, :ax_atk)
 
       invalid_ax = valid_attributes.deep_merge(
         collection_weapon: {
+          weapon_id: ax_weapon.id,
           ax_modifier1_id: ax_atk.id
           # Missing ax_strength1
         }
       )
 
-      expect {
+      expect do
         post '/api/v1/collection/weapons', params: invalid_ax.to_json, headers: headers
-      }.not_to change(CollectionWeapon, :count)
+      end.not_to change(CollectionWeapon, :count)
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('AX skill 1 must have both modifier and strength')
     end
@@ -324,6 +331,15 @@ RSpec.describe 'Collection Weapons API', type: :request do
           weapon_key1_id: weapon_key.id
         }
       }
+    end
+
+    it 'drops an imported skill level when the uncap changes without one' do
+      collection_weapon.update!(skill_level: 10)
+      put "/api/v1/collection/weapons/#{collection_weapon.id}",
+          params: { collection_weapon: { uncap_level: 4 } }.to_json, headers: headers
+
+      expect(response).to have_http_status(:ok)
+      expect(collection_weapon.reload.skill_level).to be_nil
     end
 
     it 'updates the collection weapon' do
@@ -354,14 +370,14 @@ RSpec.describe 'Collection Weapons API', type: :request do
       invalid_attributes = {
         collection_weapon: {
           weapon_key1_id: weapon_key.id,
-          weapon_key2_id: weapon_key.id  # Same key twice
+          weapon_key2_id: weapon_key.id # Same key twice
         }
       }
 
       put "/api/v1/collection/weapons/#{collection_weapon.id}",
           params: invalid_attributes.to_json, headers: headers
 
-      expect(response).to have_http_status(:unprocessable_entity)
+      expect(response).to have_http_status(:unprocessable_content)
       json = response.parsed_body
       expect(json['errors'].to_s).to include('cannot have duplicate keys')
     end

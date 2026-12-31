@@ -13,21 +13,24 @@ module Granblue
     # @note Supports transcendence variants and element-specific variants
     # @see ElementalWeaponDownloader for handling multi-element weapons
     class WeaponDownloader < BaseDownloader
-      # Override SIZES to include 'base' for b directory images
-      SIZES = %w[main grid square base].freeze
+      # Override SIZES to include 'base' for b directory images and 'gacha' for the
+      # g directory art the game shows in its draw animation
+      SIZES = %w[main grid square base gacha].freeze
 
-      # Maps internal element ID to game source offset
+      # Sizes the game serves as transparent PNGs; every other size is a JPG
+      PNG_SIZES = %w[base gacha].freeze
+
+      # Maps element to the game's source offset
       # :note means use _note suffix on base ID, integer means add offset to base ID
-      # Internal: 0=Null, 1=Wind, 2=Fire, 3=Water, 4=Earth, 5=Dark, 6=Light
-      # Game order: Fire (base), Water (+100), Earth (+200), Wind (+300), Light (+400), Dark (+500)
+      # The game's element N is the base ID + (N - 1) * 100, starting from Fire
       ELEMENT_SOURCE_MAP = {
         0 => :note,  # {id}_note -> {id}_0 (Null/no element)
-        1 => 300,    # {id+300} -> {id}_1 (Wind)
-        2 => 0,      # {id}     -> {id}_2 (Fire)
-        3 => 100,    # {id+100} -> {id}_3 (Water)
-        4 => 200,    # {id+200} -> {id}_4 (Earth)
-        5 => 500,    # {id+500} -> {id}_5 (Dark)
-        6 => 400     # {id+400} -> {id}_6 (Light)
+        1 => 0,      # {id}     -> {id}_1 (Fire)
+        2 => 100,    # {id+100} -> {id}_2 (Water)
+        3 => 200,    # {id+200} -> {id}_3 (Earth)
+        4 => 300,    # {id+300} -> {id}_4 (Wind)
+        5 => 400,    # {id+400} -> {id}_5 (Light)
+        6 => 500     # {id+500} -> {id}_6 (Dark)
       }.freeze
       # Downloads images for all variants of a weapon based on their uncap status.
       # Overrides {BaseDownloader#download} to handle weapon-specific variants.
@@ -138,7 +141,7 @@ module Granblue
         sizes.each do |size|
           path = download_path(size)
           source_url = build_variant_url(source_id, size)
-          target_filename = "#{target_stem}.#{size == 'base' ? 'png' : 'jpg'}"
+          target_filename = "#{target_stem}.#{extension_for(size)}"
 
           process_element_download(source_url, size, path, target_filename)
         end
@@ -179,7 +182,7 @@ module Granblue
 
       # Download element variant to local storage
       def download_element_to_local(url, local_path)
-        URI.parse(url).open do |file|
+        RemoteFile.open(url) do |file|
           IO.copy_stream(file, local_path)
         end
       end
@@ -191,14 +194,14 @@ module Granblue
           return
         end
 
-        URI.parse(url).open do |file|
+        RemoteFile.open(url) do |file|
           @aws_service.upload_stream(file, s3_key)
         end
       end
 
       # Download element variant to both local and S3
       def download_element_to_both(url, local_path, s3_key)
-        download = URI.parse(url).open
+        download = RemoteFile.open(url)
 
         # Write to local file
         IO.copy_stream(download, local_path)
@@ -215,15 +218,18 @@ module Granblue
       # Builds URL for a specific variant and size
       #
       # @param variant_id [String] Weapon variant ID
-      # @param size [String] Image size variant ("main", "grid", "square", or "base")
+      # @param size [String] Image size variant ("main", "grid", "square", "base" or "gacha")
       # @return [String] Complete URL for downloading the image
       def build_variant_url(variant_id, size)
-        directory = directory_for_size(size)
-        if size == 'base'
-          "#{@base_url}/#{directory}/#{variant_id}.png"
-        else
-          "#{@base_url}/#{directory}/#{variant_id}.jpg"
-        end
+        "#{@base_url}/#{directory_for_size(size)}/#{variant_id}.#{extension_for(size)}"
+      end
+
+      # File extension the game serves for a size variant
+      #
+      # @param size [String] Image size variant
+      # @return [String] "png" for PNG_SIZES, otherwise "jpg"
+      def extension_for(size)
+        PNG_SIZES.include?(size.to_s) ? 'png' : 'jpg'
       end
 
       # Gets object type for file paths and storage keys
@@ -238,18 +244,16 @@ module Granblue
         'https://prd-game-a-granbluefantasy.akamaized.net/assets_en/img/sp/assets/weapon'
       end
 
+      DIRECTORY_FOR_SIZE = { main: 'ls', grid: 'm', square: 's', base: 'b', gacha: 'g' }.freeze
+      private_constant :DIRECTORY_FOR_SIZE
+
       # Gets directory name for a size variant
       #
       # @param size [String] Image size variant
       # @return [String] Directory name in game asset URL structure
-      # @note Maps "main" -> "ls", "grid" -> "m", "square" -> "s", "base" -> "b"
+      # @note Maps "main" -> "ls", "grid" -> "m", "square" -> "s", "base" -> "b", "gacha" -> "g"
       def directory_for_size(size)
-        case size.to_s
-        when 'main' then 'ls'
-        when 'grid' then 'm'
-        when 'square' then 's'
-        when 'base' then 'b'
-        end
+        DIRECTORY_FOR_SIZE[size.to_s.to_sym]
       end
     end
   end

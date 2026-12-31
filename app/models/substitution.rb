@@ -15,16 +15,16 @@ class Substitution < ApplicationRecord
   def grid_types_must_match
     return if grid_type.blank? || substitute_grid_type.blank?
 
-    unless grid_type == substitute_grid_type
-      errors.add(:substitute_grid_type, 'must match grid type')
-    end
+    return if grid_type == substitute_grid_type
+
+    errors.add(:substitute_grid_type, 'must match grid type')
   end
 
   def no_self_substitution
     return if grid_id.blank? || substitute_grid_id.blank?
 
-    if grid_type == substitute_grid_type && grid_id == substitute_grid_id
-      errors.add(:substitute_grid, 'cannot reference itself')
-    end
+    return unless grid_type == substitute_grid_type && grid_id == substitute_grid_id
+
+    errors.add(:substitute_grid, 'cannot reference itself')
   end
 end

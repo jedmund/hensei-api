@@ -3,7 +3,7 @@ module Api
     class CollectionWeaponBlueprint < ApiBlueprint
       identifier :id
 
-      fields :uncap_level, :transcendence_step, :element, :exorcism_level,
+      fields :uncap_level, :transcendence_step, :element, :exorcism_level, :skill_level,
              :created_at, :updated_at
 
       field :ax, if: ->(_, obj, _) { obj.ax_modifier1.present? } do |obj|
@@ -27,6 +27,7 @@ module Api
         {
           modifier: WeaponStatModifierBlueprint.render_as_hash(obj.befoulment_modifier),
           strength: obj.befoulment_strength,
+          permeation: obj.befoulment_permeation,
           exorcism_level: obj.exorcism_level
         }
       end
@@ -46,7 +47,7 @@ module Api
 
       association :weapon, blueprint: WeaponBlueprint
       association :weapon_keys, blueprint: WeaponKeyBlueprint,
-                  if: ->(_, obj, _) { obj.weapon_keys.any? }
+                                if: ->(_, obj, _) { obj.weapon_keys.any? }
 
       view :full do
         association :weapon, blueprint: WeaponBlueprint, view: :full

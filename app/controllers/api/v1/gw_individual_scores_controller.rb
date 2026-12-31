@@ -16,15 +16,15 @@ module Api
       def create
         # Members can only record their own scores, officers can record anyone's
         membership_id = score_params[:crew_membership_id]
-        unless can_record_score_for?(membership_id)
-          raise Api::V1::UnauthorizedError
-        end
+        raise Api::V1::UnauthorizedError unless can_record_score_for?(membership_id)
 
         score = @participation.gw_individual_scores.build(score_params)
         score.recorded_by = current_user
 
         if score.save
-          render json: GwIndividualScoreBlueprint.render(score, view: :with_member, root: :individual_score, current_user: current_user), status: :created
+          render json: GwIndividualScoreBlueprint.render(score, view: :with_member, root: :individual_score,
+                                                                current_user: current_user),
+                 status: :created
         else
           render_validation_error_response(score)
         end
@@ -32,9 +32,7 @@ module Api
 
       # PUT /crew/gw_participations/:gw_participation_id/individual_scores/:id
       def update
-        unless can_record_score_for?(@score.crew_membership_id)
-          raise Api::V1::UnauthorizedError
-        end
+        raise Api::V1::UnauthorizedError unless can_record_score_for?(@score.crew_membership_id)
 
         if @score.update(score_params.except(:crew_membership_id))
           render json: GwIndividualScoreBlueprint.render(@score, view: :with_member, root: :individual_score, current_user: current_user)
@@ -45,9 +43,7 @@ module Api
 
       # DELETE /crew/gw_participations/:gw_participation_id/individual_scores/:id
       def destroy
-        unless can_record_score_for?(@score.crew_membership_id)
-          raise Api::V1::UnauthorizedError
-        end
+        raise Api::V1::UnauthorizedError unless can_record_score_for?(@score.crew_membership_id)
 
         @score.destroy!
         head :no_content
@@ -69,7 +65,9 @@ module Api
         score.recorded_by = current_user
 
         if score.save
-          render json: GwIndividualScoreBlueprint.render(score, view: :with_member, root: :individual_score, current_user: current_user), status: :created
+          render json: GwIndividualScoreBlueprint.render(score, view: :with_member, root: :individual_score,
+                                                                current_user: current_user),
+                 status: :created
         else
           render_validation_error_response(score)
         end
@@ -91,24 +89,24 @@ module Api
       end
 
       def set_participation
-        @participation = @crew.crew_gw_participations.find(params[:gw_participation_id])
+        @participation = @crew.crew_gw_participations.find(params.expect(:gw_participation_id))
       end
 
       def set_or_create_participation_by_event
-        event = GwEvent.find(params[:gw_event_id])
-        @participation = @crew.crew_gw_participations.find_or_create_by!(gw_event: event)
+        event = Event.unite_and_fight.find(params.expect(:gw_event_id))
+        @participation = @crew.crew_gw_participations.find_or_create_by!(event: event)
       end
 
       def set_score
-        @score = @participation.gw_individual_scores.find(params[:id])
+        @score = @participation.gw_individual_scores.find(params.expect(:id))
       end
 
       def score_params
-        params.require(:individual_score).permit(:crew_membership_id, :round, :score, :is_cumulative, :excused, :excuse_reason)
+        params.expect(individual_score: %i[crew_membership_id round score is_cumulative excused excuse_reason])
       end
 
       def score_params_with_player
-        params.require(:individual_score).permit(:crew_membership_id, :phantom_player_id, :round, :score, :is_cumulative, :excused, :excuse_reason)
+        params.expect(individual_score: %i[crew_membership_id phantom_player_id round score is_cumulative excused excuse_reason])
       end
 
       def can_record_score_for?(membership_id)
@@ -145,9 +143,12 @@ module Api
         end
 
         if errors.empty?
-          render json: GwIndividualScoreBlueprint.render(results, view: :with_member, root: :individual_scores, current_user: current_user), status: :created
+          render json: GwIndividualScoreBlueprint.render(results, view: :with_member, root: :individual_scores,
+                                                                  current_user: current_user),
+                 status: :created
         else
-          render json: { individual_scores: GwIndividualScoreBlueprint.render_as_hash(results, view: :with_member, current_user: current_user), errors: errors },
+          scores = GwIndividualScoreBlueprint.render_as_hash(results, view: :with_member, current_user: current_user)
+          render json: { individual_scores: scores, errors: errors },
                  status: :multi_status
         end
       end

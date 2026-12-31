@@ -65,7 +65,9 @@ module Api
       field :uncap do |c|
         {
           flb: c.flb,
-          transcendence: c.transcendence
+          ulb: c.ulb,
+          transcendence: c.transcendence,
+          max_transcendence_stage: c.max_transcendence_stage
         }
       end
 
@@ -78,22 +80,31 @@ module Api
       end
 
       view :preview do
-        excludes :name, :character_id, :rarity, :element, :gender, :special, :season,
+        excludes :name, :character_id, :rarity, :element, :gender, :season,
                  :season_name, :series, :series_names, :uncap, :race, :proficiency,
                  :style_swap, :style_name, :base_character
       end
 
-      # Minimal view for party list cards — just enough for image rendering
+      # Minimal view for party list cards — just enough for image rendering.
+      # Keep :element: null-element characters (e.g. Lyria, Gran/Djeeta) need it to
+      # build the element-suffixed image filename in grid reps.
       view :list do
-        excludes :name, :character_id, :rarity, :element, :gender, :special, :season,
+        excludes :name, :character_id, :rarity, :gender, :season,
                  :season_name, :series, :series_names, :uncap, :race, :proficiency,
                  :style_name, :base_character
       end
+
+      SOURCE_DATES = ->(_field, _character, options) { options[:source_dates] }
 
       view :full do
         include_view :stats
         include_view :rates
         include_view :dates
+        # When the stored wikitext was fetched (EN gbf.wiki / JP gbf-wiki.com). Read from
+        # `sources` (a query per character), so only when the character itself is rendered
+        # (source_dates: true), not for each character nested in a party or collection.
+        field :wiki_raw_fetched_at, if: SOURCE_DATES
+        field :wiki_raw_jp_fetched_at, if: SOURCE_DATES
 
         field :awakenings do
           AwakeningBlueprint.render_as_hash(
@@ -205,7 +216,9 @@ module Api
           {
             min_hp: c.min_hp,
             max_hp: c.max_hp,
-            max_hp_flb: c.max_hp_flb
+            max_hp_flb: c.max_hp_flb,
+            max_hp_ulb: c.max_hp_ulb,
+            max_hp_transcendence: c.max_hp_transcendence
           }
         end
 
@@ -213,7 +226,9 @@ module Api
           {
             min_atk: c.min_atk,
             max_atk: c.max_atk,
-            max_atk_flb: c.max_atk_flb
+            max_atk_flb: c.max_atk_flb,
+            max_atk_ulb: c.max_atk_ulb,
+            max_atk_transcendence: c.max_atk_transcendence
           }
         end
       end
@@ -232,6 +247,7 @@ module Api
       view :dates do
         field :release_date
         field :flb_date
+        field :ulb_date
         field :transcendence_date
       end
     end
