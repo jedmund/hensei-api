@@ -38,3 +38,7 @@
       cron: "0 5 * * 1" # Mondays at 05:00 UTC: refetch summon pages older than the wiki
       class: SummonAuras::RefreshStalePagesJob
       queue: maintenance
+    extension_version_sync:
+      cron: "5 * * * *" # Hourly: the extension's latest GitHub release
+      class: AppUpdates::SyncExtensionVersionJob
+      queue: maintenance
