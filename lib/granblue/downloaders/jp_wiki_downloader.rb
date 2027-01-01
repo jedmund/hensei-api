@@ -13,6 +13,12 @@ module Granblue
       # The namespace a model's pages live in on gbf-wiki.com.
       TITLE_PREFIX = { Weapon => '武器/', Summon => '召喚石/' }.freeze
 
+      # Pages that cover many items: the rarity lists (武器SR, 召喚石R) and the weapon set
+      # pages (武器概要/…). They're links for items with no page of their own, never an item's
+      # page to store: the backfill would fetch one list hundreds of times, and a forced
+      # refetch would replace a summon's stored list row with the whole list.
+      SHARED_PAGE = %r{\A(?:(?:武器|召喚石)S{0,2}R\z|武器概要/)}
+
       RARITY_SUFFIX = {
         1 => '(R)',
         2 => '(SR)',
@@ -51,7 +57,7 @@ module Granblue
           downloader = new(record, client: client, jp_title: title)
           requested = downloader.request?(force: force)
           unless requested
-            summary.skipped!(title.blank? ? 'no title' : 'has wiki_raw_jp')
+            summary.skipped!(skip_reason(title))
             next
           end
 
@@ -65,6 +71,12 @@ module Granblue
 
         print_summary(summary, start_time, io: io)
         { downloaded: summary.fetched, skipped: summary.skipped, errors: summary.errors, summary: summary }
+      end
+
+      def self.skip_reason(title)
+        return 'no title' if title.blank?
+
+        shared_page?(title) ? 'no page of its own' : 'has wiki_raw_jp'
       end
 
       # Downloads one record's page and counts it on the summary.
@@ -124,7 +136,11 @@ module Granblue
                 end
 
         prefix = TITLE_PREFIX[record.class]
-        prefix && title.exclude?('/') ? "#{prefix}#{title}" : title
+        prefix && title.exclude?('/') && !shared_page?(title) ? "#{prefix}#{title}" : title
+      end
+
+      def self.shared_page?(title)
+        title.to_s.match?(SHARED_PAGE)
       end
 
       def self.print_progress(current, total, name, status, start_time, io: $stdout)
@@ -170,6 +186,7 @@ module Granblue
         @record = record
         @client = client || Granblue::Parsers::JpWiki.new
         @jp_title = jp_title || self.class.resolve_title(record)
+        @jp_title = nil if self.class.shared_page?(@jp_title)
       end
 
       # True when download will fetch the page (not cached, or force, and a title).
