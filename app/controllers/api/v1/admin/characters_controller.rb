@@ -37,6 +37,8 @@ module Api
           filter :flb, type: :boolean
           filter :ulb, type: :boolean
           filter :transcendence, type: :boolean
+          # Added from the game by the gacha import, not yet checked by an editor
+          filter :provisional, type: :boolean
 
           flag :missing_name_jp, "characters.name_jp IS NULL OR characters.name_jp = ''"
           flag :no_skills, "NOT #{SKILL_EXISTS}"

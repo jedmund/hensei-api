@@ -113,6 +113,12 @@
       "facet": false,
       "list": false,
       "range": false
+    },
+    "provisional": {
+      "type": "boolean",
+      "facet": false,
+      "list": false,
+      "range": false
     }
   },
   "flags": [

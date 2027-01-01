@@ -185,6 +185,16 @@ RSpec.describe 'Admin characters collection', type: :request do
       expect(names).to eq(['Alpha Knight', 'Delta Archer'])
     end
 
+    it 'filters to units awaiting an editor' do
+      create(:character, name_en: 'Waiting unit', provisional: true)
+      create(:character, name_en: 'Waiting no more')
+
+      fetch(q: 'waiting', filter: { provisional: 'true' })
+      expect(names).to eq(['Waiting unit'])
+      fetch(q: 'waiting', filter: { provisional: 'false' })
+      expect(names).to eq(['Waiting no more'])
+    end
+
     it 'combines filters with q' do
       fetch(q: 'knight', filter: { rarity: '3', missing_name_jp: 'false', series: 'grand' })
       expect(names).to eq(['Alpha Knight'])
