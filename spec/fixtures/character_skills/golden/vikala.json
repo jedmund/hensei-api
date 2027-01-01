@@ -110,7 +110,52 @@
           "flags": [
             "targets_all"
           ],
-          "effects": []
+          "effects": [
+            {
+              "type": "inflict_status",
+              "category": "debuff",
+              "target": "one_foe",
+              "status": "Dorrie",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                null
+              ],
+              "accuracy": "g",
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "inflict_status",
+              "category": "debuff",
+              "target": "all_foes",
+              "status": "Caught",
+              "status_variant": [
+                2,
+                "turns"
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                null
+              ],
+              "accuracy": "120%",
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            }
+          ]
         }
       ]
     },

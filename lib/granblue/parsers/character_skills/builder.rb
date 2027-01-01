@@ -228,7 +228,7 @@ module Granblue
                                 unlock_level: level,
                                 enhance_levels: [level],
                                 transcendence_stage: InferenceRules.transcendence_stage(level),
-                                description_en: description.presence || base_version[:attrs][:description_en],
+                                description_en: description.presence, # nil: the base skill's own text
                                 cooldown: cooldown.presence || base_version[:attrs][:cooldown]
                               }
             )
@@ -239,10 +239,11 @@ module Granblue
           raw_description_en = FieldParser.clean_description(overrides[:description_en] || description_for(key))
           version_key = version_key(slot, key, role, ordinal)
           @version_keys << version_key
-          attrs = version_attrs(key, slot: slot, role: role, ordinal: ordinal, raw_description_en: raw_description_en, overrides: overrides)
+          attrs = version_attrs(key, slot: slot, role: role, ordinal: ordinal, overrides: overrides)
           icon_source = attrs.delete(:game_icon_source)
           effects = effects_for(slot, raw_description_en, key)
           attrs[:description_segments] = description_segments(raw_description_en, effects)
+          attrs[:description_en] = plain_text(attrs[:description_segments])
 
           {
             key: version_key,
@@ -263,10 +264,16 @@ module Granblue
           segments.map(&:deep_stringify_keys).presence
         end
 
+        # description_en is the segments without their formatting, so both read the same.
+        def plain_text(segments)
+          Array(segments).sum('') { |segment| segment['text'] }.presence
+        end
+
         # The name of the skill a {{CharacterSkill2|Page|n}}-style template points at: this
         # character's own wiki fields, or another character's built skill (nil when it isn't
         # built yet, or the page isn't a character we know).
         def referenced_skill_name(kind, page, position)
+          page = page.to_s.upcase_first # the wiki ignores the case of a title's first letter
           if page.blank? || [character.wiki_en, character.name_en].include?(page)
             key = if kind == 'support'
                     position == 1 ? 'sa' : "sa#{position}"
@@ -320,7 +327,7 @@ module Granblue
           end
         end
 
-        def version_attrs(key, slot:, role:, ordinal:, raw_description_en:, overrides:)
+        def version_attrs(key, slot:, role:, ordinal:, overrides:)
           game = data.game_action(key)
           name_en = FieldParser.clean_markup(overrides[:name_en] || wiki_params["#{key}_name"] || game&.dig('name_en') || game&.dig('name'))
           jp = data.game_action(key, lang: :jp)
@@ -331,7 +338,6 @@ module Granblue
           {
             name_en: name_en,
             name_jp: FieldParser.jp_name_for(jp),
-            description_en: FieldParser.display_description(raw_description_en),
             description_jp: FieldParser.display_description(FieldParser.clean_description(jp&.dig('comment'))),
             icon: FieldParser.first_icon(wiki_params["#{key}_icon"]),
             **game_icon_for(key, game, slot: slot, ordinal: ordinal, name_en: name_en),

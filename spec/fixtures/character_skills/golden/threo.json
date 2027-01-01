@@ -1527,7 +1527,7 @@
         {
           "name_en": "Ferox Tigris",
           "name_jp": "暴虎",
-          "description_en": "damage against Water foes by 20%.",
+          "description_en": "Amplify damage against Water foes by 20%.",
           "description_jp": "水属性の敵に対して与ダメージUP(20%)",
           "variant_role": "base",
           "ordinal": 1,
@@ -1556,7 +1556,7 @@
         {
           "name_en": "Ferox Tigris",
           "name_jp": "暴虎",
-          "description_en": "When Threo is below 25% HP at end of turn:\n1-turn cut to 's skill standby.",
+          "description_en": "When Threo is below 25% HP at end of turn:\n1-turn cut to Three-Tiger's Blessing's skill standby.",
           "description_jp": "水属性の敵に対して与ダメージUP(20%)",
           "variant_role": "transcendence_upgrade",
           "ordinal": 2,

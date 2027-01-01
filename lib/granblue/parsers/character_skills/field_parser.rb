@@ -13,19 +13,40 @@ module Granblue
         module_function
 
         def parse_info_des(value)
-          text = value.to_s
-          inner = text.sub(/\A\{\{InfoDes\|/i, '').delete_suffix('}}')
+          inner, trailing = split_info_des(value.to_s)
           params = split_top_level(inner).each_with_object({}) do |part, result|
             key, param_value = part.split('=', 2)
-            result[key.to_s.strip] = param_value if key.present? && param_value
+            next if key.blank? || param_value.nil?
+
+            # "des1=level1=55" is a level in the wrong field, not text
+            result[key.strip] = param_value.match?(/\A\s*level\d*=\d+\s*\z/) ? nil : param_value
           end
 
           descriptions = [params['des']]
           params.keys.grep(/\Ades\d+\z/).sort_by { |key| key[/\d+/].to_i }.each do |key|
             descriptions << params[key]
           end
+          # Text after the template ("}}<br />Also inflict …") continues the last description.
+          descriptions[-1] = "#{descriptions.last}#{trailing}" if descriptions.last
 
           { descriptions: descriptions.map { |description| clean_description(description) } }
+        end
+
+        # "{{InfoDes|…}} more" → ["…", " more"], up to the template's own closing braces. Text
+        # that isn't an {{InfoDes}} is returned whole.
+        def split_info_des(text)
+          opener = text[/\A\s*\{\{InfoDes\|/i]
+          return [text, ''] if opener.nil?
+
+          depth = 1
+          position = opener.length
+          while (match = text.match(/\{\{|\}\}/, position))
+            depth += match[0] == '{{' ? 1 : -1
+            return [text[opener.length...match.begin(0)], match.post_match] if depth.zero?
+
+            position = match.end(0)
+          end
+          [text[opener.length..], '']
         end
 
         def parse_cooldown(value)
@@ -68,7 +89,8 @@ module Granblue
                .strip
         end
 
-        # Display form of a description: turns wiki templates into readable text
+        # Plain form of the game's Japanese text (English goes through
+        # ::CharacterSkills::DescriptionMarkup): turns wiki templates into readable text
         # ({{status|Name|…}} → Name, {{tt|shown|tip}} → shown) and drops any other
         # leftover {{…}} markup. Effects are parsed from the raw text, not this.
         def display_description(text)

@@ -32,6 +32,41 @@ RSpec.describe Granblue::Parsers::CharacterSkills::Builder do
     expect(builder.effect_parser).to be(effect_parser)
   end
 
+  describe 'English descriptions' do
+    let(:character) { build(:character, granblue_id: '3040999000', name_en: 'Id', wiki_en: 'Id', wiki_raw: wiki_raw) }
+    let(:wiki_raw) do
+      <<~WIKI
+        {{Character
+        |id=3040999000
+        |name=Id
+        |abilitycount=2
+        |a1_name=First
+        |a1_cd={{InfoCd|cooldown=8|cooldown1=7|level1=55}}
+        |a1_oblevel={{InfoOb|obtained=1|enhanced=55}}
+        |a1_effdesc={{InfoDes|num=0|des=Gain {{status|Focus|t=3T|a={{verify|15% ATK Up}}}}.}}<ref name="GameWith" />
+        |a2_name=Second
+        |a2_effdesc={{InfoDes|num=0|des=1-turn cut to {{CharacterSkill2|id|1}}'s cooldown.}}
+        }}
+      WIKI
+    end
+
+    def versions(position)
+      builder.build[:slots].find { |s| s[:key] == "ability:#{position}" }[:versions].pluck(:attrs)
+    end
+
+    it "names referenced skills in the plain text, whatever the case of the page's first letter" do
+      expect(versions(2).first[:description_en]).to eq("1-turn cut to First's cooldown.")
+    end
+
+    it "gives an upgrade without its own text the base skill's, with its effects" do
+      base, upgraded = versions(1)
+
+      expect([base, upgraded].pluck(:cooldown)).to eq([8, 7])
+      expect([base, upgraded].pluck(:description_en)).to eq(['Gain Focus.', 'Gain Focus.'])
+      expect(upgraded[:description_segments]).to eq(base[:description_segments])
+    end
+  end
+
   describe 'game_icon resolution' do
     let(:wiki_raw) do
       File.read(fixtures.join('character-vikala-wikidata.txt'))
