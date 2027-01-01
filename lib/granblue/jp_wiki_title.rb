@@ -11,6 +11,8 @@ module Granblue
   # decode turns either into the plain title; URLs encode it when they're built.
   module JpWikiTitle
     PERCENT_ESCAPE = /%[0-9A-Fa-f]{2}/
+    # gbf.wiki's own template text, left where a page sets no link: {{{link_jpwiki|TITLE}}}
+    WIKI_TEMPLATE = /\A\s*\{\{\{link_jpwiki\|(.*)\}\}\}\s*\z/m
 
     # A stored title that is percent-encoded but decodes to neither UTF-8 nor EUC-JP
     # (truncated, or some other encoding).
@@ -28,10 +30,15 @@ module Granblue
     end
 
     # → the plain title, or the value as given (trimmed) when it can't be decoded: for
-    # model attributes, which keep an undecodable value for an editor to fix.
+    # model attributes, which keep an undecodable value for an editor to fix. Leftover
+    # template text becomes the title inside it, or nil when that's another template.
     def normalize(title)
       return nil if title.nil?
 
+      if (template = title.to_s.match(WIKI_TEMPLATE))
+        title = template[1]
+        return nil if title.blank? || title.include?('{{{')
+      end
       decode(title) || title.to_s.strip
     end
 
