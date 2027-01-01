@@ -197,7 +197,7 @@ module Granblue
 
         info[:links] = {
           wiki: { en: hash['name'], ja: hash['link_jpwiki'] },
-          gamewith: hash['link_gamewith'],
+          gamewith: WikiDataParser.parse_gamewith_url(hash['link_gamewith']),
           kamigame: Granblue::KamigamePath.from_wiki(hash['link_kamigame'], :character, rarity: info[:rarity])
         }
 
@@ -215,7 +215,7 @@ module Granblue
         @character.transcendence_date = hash[:dates][:transcendence_date] if hash[:dates].key?(:transcendence_date)
 
         @character.wiki_ja = hash[:links][:wiki][:ja] if hash[:links].key?(:wiki) && hash[:links][:wiki].key?(:ja)
-        @character.gamewith = hash[:links][:gamewith] if hash[:links].key?(:gamewith)
+        @character.gamewith = hash[:links][:gamewith] if hash[:links][:gamewith].present?
         # gbf.wiki's links predate Kamigame's current URLs, so they only fill a blank
         @character.kamigame = hash[:links][:kamigame] if @character.kamigame.blank?
 
