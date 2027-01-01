@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
-# Gives seven characters their own gbf-wiki.com page (GBF-285). The Holiday versions had no title or
-# the base character's, and each page was checked on 2027-01-01 to carry the character's game id.
-# The other three had a title without its version suffix, which has no page; their titles come from
-# the pages' URLs. A title someone has set since is kept.
+# Gives eight characters their own gbf-wiki.com page (GBF-285). The Holiday versions had no title or
+# the base character's; the other four had a title without its version suffix, which has no page.
+# The Holiday pages and Mapra's were checked on 2027-01-01 to carry the character's game id; the
+# other three titles come from the pages' URLs. A title someone has set since is kept.
 class LinkNewVersionsToJpWiki < ActiveRecord::Migration[8.1]
   # granblue_id => [wrong title, own title]
   TITLES = {
@@ -12,6 +12,7 @@ class LinkNewVersionsToJpWiki < ActiveRecord::Migration[8.1]
     '3040688000' => ['ヴァイト (SSR)', 'ヴァイト (SSR)クリスマスバージョン'],
     '3040689000' => ['ネハン (SSR)', 'ネハン (SSR)クリスマスバージョン'],
     '3040690000' => ['クビラ (SSR)', 'クビラ (SSR)クリスマスバージョン'],
+    '3040691000' => ['マプラ (SSR)', 'マプラ (SSR)リミテッドバージョン'],
     '3040693000' => ['ベルメルヴォルク (SSR)', 'ベルメルヴォルク (SSR)リミテッドバージョン'],
     '3040694000' => ['マカラ (SSR)', 'マカラ (SSR)ニューイヤーバージョン']
   }.freeze
