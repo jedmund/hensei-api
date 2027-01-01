@@ -17,6 +17,8 @@ class Summon < ApplicationRecord
   normalizes :wiki_en, with: ->(title) { Granblue::WikiTitle.normalize(title) }
   # A plain gbf-wiki.com title (Granblue::JpWikiTitle): a pasted percent-encoded one is decoded.
   normalizes :wiki_ja, with: ->(title) { Granblue::JpWikiTitle.normalize(title) }
+  # A path under kamigame.jp/グラブル/ (Granblue::KamigamePath): a pasted URL becomes its path.
+  normalizes :kamigame, with: ->(path) { Granblue::KamigamePath.normalize(path) }
 
   belongs_to :summon_series, optional: true
   has_many :auras, class_name: 'SummonAura', foreign_key: :summon_granblue_id,

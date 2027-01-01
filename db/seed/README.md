@@ -154,15 +154,12 @@ https://xn--bck3aza1a2if6kra4ee0hf.gamewith.jp/article/show/21612 -> 21612
 
 #### Kamigame
 
-Use a [URL decoder](https://www.urldecoder.org/) to extract the Japanese characters from the URL after the final forward
-slash (/) and before `.html`.
+Use everything after `https://kamigame.jp/グラブル/` and before `.html`. Newer pages only have a number, so copy the URL
+from the site rather than working it out from the name. A full URL also works: it's shortened when it's saved.
 
 ```
-https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC/SSR%E3%83%A4%E3%83%81%E3%83%9E.html 
--(decoder)-> 
-https://kamigame.jp/グラブル/キャラクター/SSRヤチマ.html
--(value)->
-SSRヤチマ
+https://kamigame.jp/グラブル/キャラクター/SSRヤチマ.html -> キャラクター/SSRヤチマ
+https://kamigame.jp/グラブル/page/455039737711842824.html -> page/455039737711842824
 ```
 
 #### gbf-wiki.com
