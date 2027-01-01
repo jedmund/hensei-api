@@ -223,7 +223,7 @@ module Granblue
         info[:links] = {
           wiki: { en: hash['name'], ja: hash['link_jpwiki'] },
           gamewith: hash['link_gamewith'],
-          kamigame: hash['link_kamigame']
+          kamigame: Granblue::KamigamePath.from_wiki(hash['link_kamigame'], :weapon, rarity: info[:rarity])
         }
 
         info[:promotions] = promotions_from_obtain(hash['obtain'])
@@ -256,7 +256,8 @@ module Granblue
 
         @weapon.wiki_ja = hash[:links][:wiki][:ja] if hash[:links].key?(:wiki) && hash[:links][:wiki].key?(:ja)
         @weapon.gamewith = hash[:links][:gamewith] if hash[:links].key?(:gamewith)
-        @weapon.kamigame = hash[:links][:kamigame] if hash[:links].key?(:kamigame)
+        # gbf.wiki's links predate Kamigame's current URLs, so they only fill a blank
+        @weapon.kamigame = hash[:links][:kamigame] if @weapon.kamigame.blank?
 
         @weapon.promotions = hash[:promotions] if hash[:promotions].present?
 

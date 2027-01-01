@@ -198,7 +198,7 @@ module Granblue
         info[:links] = {
           wiki: { en: hash['name'], ja: hash['link_jpwiki'] },
           gamewith: hash['link_gamewith'],
-          kamigame: hash['link_kamigame']
+          kamigame: Granblue::KamigamePath.from_wiki(hash['link_kamigame'], :character, rarity: info[:rarity])
         }
 
         info[:series] = series_from_hash(hash)
@@ -216,7 +216,8 @@ module Granblue
 
         @character.wiki_ja = hash[:links][:wiki][:ja] if hash[:links].key?(:wiki) && hash[:links][:wiki].key?(:ja)
         @character.gamewith = hash[:links][:gamewith] if hash[:links].key?(:gamewith)
-        @character.kamigame = hash[:links][:kamigame] if hash[:links].key?(:kamigame)
+        # gbf.wiki's links predate Kamigame's current URLs, so they only fill a blank
+        @character.kamigame = hash[:links][:kamigame] if @character.kamigame.blank?
 
         @character.series = hash[:series] if hash[:series].present?
         @character.season = hash[:season] if hash[:season].present?

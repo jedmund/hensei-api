@@ -40,6 +40,8 @@ class Weapon < ApplicationRecord
   normalizes :wiki_en, with: ->(title) { Granblue::WikiTitle.normalize(title) }
   # A plain gbf-wiki.com title (Granblue::JpWikiTitle): a pasted percent-encoded one is decoded.
   normalizes :wiki_ja, with: ->(title) { Granblue::JpWikiTitle.normalize(title) }
+  # A path under kamigame.jp/グラブル/ (Granblue::KamigamePath): a pasted URL becomes its path.
+  normalizes :kamigame, with: ->(path) { Granblue::KamigamePath.normalize(path) }
 
   multisearchable against: %i[name_en name_jp],
                   additional_attributes: lambda { |weapon|
