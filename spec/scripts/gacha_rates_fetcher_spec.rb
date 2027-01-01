@@ -179,6 +179,79 @@ RSpec.describe GachaRatesFetcher do
     end
   end
 
+  context 'when the banner has units the catalogue lacks' do
+    let(:pages) { { '1040030200' => journal_weapon(id: '1040030200'), '3040692000' => journal_character } }
+    let(:opened) { [] }
+    let(:units) { [] }
+    let(:missing) { { 'weapons' => ['1040030200'], 'summons' => [], 'characters' => [{ 'next_id' => '3040691000', 'count' => 1 }] } }
+    let(:unit_status) { 'created' }
+
+    before do
+      travel_to Time.zone.parse('2026-10-10 12:00 JST')
+      allow(fetcher).to receive(:sleep)
+      allow(fetcher).to receive(:alert)
+      allow(fetcher).to receive(:upload) { { 'game_id' => '211960', 'items' => 9, 'unmatched' => 1, 'missing' => missing } }
+      allow(fetcher).to receive(:post) do |uri, body, headers: {}|
+        request = JSON.parse(body)
+        opened << [uri.path, request.values_at('weapon_id', 'summon_id', 'character_id').compact.first, headers['X-Version']]
+        JSON.generate(pages[opened.last[1]] || { 'error' => 'none' })
+      end
+      allow(fetcher).to receive(:post_to_api) do |url, body|
+        units << [url, body['kind'], body['data']['id']]
+        { 'id' => body['data']['id'], 'name' => body['data']['name'], 'status' => unit_status }
+      end
+    end
+
+    it 'opens their Journal pages slowly and sends them, walking past an unused character id' do
+      expect { fetcher.run }.to output(/added Ragnarok \(1040030200\), Miamint \(3040692000\)/).to_stdout
+      expect(opened).to eq([['/archive/weapon_detail', '1040030200', '1791424018'], ['/archive/npc_detail', '3040691000', '1791424018'],
+                            ['/archive/npc_detail', '3040692000', '1791424018']])
+      expect(units).to eq([['https://api.example/v1/gacha/banners/units', 'weapon', '1040030200'],
+                           ['https://api.example/v1/gacha/banners/units', 'character', '3040692000']])
+      expect(fetcher).to have_received(:sleep).with(2.5).exactly(3).times
+      expect(fetcher).to have_received(:alert).once
+    end
+
+    it 'gives up on a character after two unused ids, and says so' do
+      pages.delete('3040692000')
+      expect { fetcher.run }.to output(/1 weapons have no character yet/).to_stdout
+      expect(opened.size).to eq(3)
+    end
+
+    context 'when no character found is for the banner' do
+      let(:unit_status) { 'ignored' }
+
+      it 'stops at the page limit' do
+        allow(fetcher).to receive(:parse_unit) { |_, id| { 'id' => id } }
+        expect { fetcher.run }.to output(/no character yet/).to_stdout
+        expect(opened.size).to eq(described_class::MAX_JOURNAL_PAGES)
+      end
+    end
+
+    it 'keeps the banner uploaded, without retrying hourly, when the Journal signs the account out' do
+      allow(fetcher).to receive(:post).and_return('{"auth_status":"require_auth"}')
+      expect { fetcher.run }.to output(/stopped early.*SignedOut/).to_stdout
+      expect(JSON.parse(File.read(File.join(dir, 'cookies-state.json')))).not_to have_key('uploaded')
+      requests.clear
+      expect { fetcher.run }.to output(/runs until/).to_stdout
+      expect(requests).to be_empty
+    end
+
+    it 'carries on when the API refuses a unit' do
+      allow(fetcher).to receive(:post_to_api).and_raise(RuntimeError, 'The API returned 422')
+      expect { fetcher.run }.to output(/weapon 1040030200 wasn't added \(The API returned 422\)/).to_stdout
+      expect(opened.size).to be > 1
+    end
+
+    it 'inspects ids without sending anything to the API' do
+      expect { fetcher.inspect_units(%w[3040692000 3040999000]) }
+        .to output(/a rate-up: .*"reward_id":1040000001.*3040692000: .*Miamint.*3040999000: not found\. ok: {"error":"none"}/m).to_stdout
+      expect(units).to be_empty
+      expect(fetcher).not_to have_received(:upload)
+      expect(File.exist?(File.join(dir, 'cookies-state.json'))).to be(false)
+    end
+  end
+
   it "waits a day when it can't read the banner's end" do
     travel_to Time.zone.parse('2026-10-10 12:00 JST')
     allow(fetcher).to receive(:alert)
