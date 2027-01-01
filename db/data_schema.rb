@@ -1,1 +1,1 @@
-DataMigrate::Data.define(version: 2027_01_01_140001)
+DataMigrate::Data.define(version: 2027_01_01_150001)
