@@ -38,6 +38,15 @@ RSpec.describe 'FixCharacterWikiPages' do
     expect(page(ewiyar, 'wiki_raw_jp')).to be_nil
   end
 
+  it 'gives a character with its own page but no title that page' do
+    yaia = character('3040458000', jp_page: jp('3040458000'))
+
+    run
+
+    expect(yaia.reload.wiki_ja).to eq('ヤイア (SSR)')
+    expect(page(yaia, 'wiki_raw_jp')).to eq(jp('3040458000'))
+  end
+
   it "swaps Stan's English and Japanese pages and titles" do
     r = character('3020019000', wiki_en: 'Stan (Event)', wiki_ja: 'スタン (SR)', en_page: en('3030129000'), jp_page: jp('3030129000'))
     sr = character('3030129000', wiki_en: 'Stan', wiki_ja: 'スタン (R)', en_page: en('3020019000'), jp_page: jp('3020019000'))

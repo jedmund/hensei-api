@@ -20,7 +20,8 @@
 # character's.
 #
 # The lists come from a production backup of 2026-11-22: every character whose stored page
-# doesn't belong to it.
+# doesn't belong to it. 36 characters with their own page stored but no title were added on
+# 2027-01-01, so they link to it.
 #
 # Stored pages: a listed character's page is wrong when it names another character (English:
 # the page's |id=; Japanese: the page doesn't mention the character's id). Wrong pages are
@@ -85,7 +86,44 @@ class FixCharacterWikiPages < ActiveRecord::Migration[8.1]
     '3040682000' => 'ランドル (SSR)ハロウィンバージョン',
     '3040684000' => 'オイゲン (SSR)風属性バージョン',
     '3040685000' => 'アイル (SSR)火属性バージョン',
-    '3040686000' => 'ファラ (SSR)'
+    '3040686000' => 'ファラ (SSR)',
+    # No title stored, but their own page is (checked by game id on 2027-01-01)
+    '3040458000' => 'ヤイア (SSR)',
+    '3040459000' => 'ジャスミン (SSR)',
+    '3040462000' => 'イカロス (SSR)',
+    '3040464000' => 'ドロッセル (SSR)',
+    '3040476000' => '虎杖悠仁＆伏黒 恵 (SSR)',
+    '3040477000' => '釘崎野薔薇＆禪院真希 (SSR)',
+    '3040481000' => 'ラガッツォ (SSR)',
+    '3040482000' => 'メグ＆まりっぺ (SSR)',
+    '3040483000' => 'パリス (SSR)',
+    '3040486000' => 'カグヤ (SSR)',
+    '3040490000' => 'サビルバラ (SSR)',
+    '3040491000' => 'ウツセミ (SSR)',
+    '3040492000' => 'ガブリエル (SSR)',
+    '3040493000' => 'バロワ＆サーヤ (SSR)',
+    '3040494000' => 'ボレミア (SSR)',
+    '3040500000' => 'ローアイン (SSR)',
+    '3040501000' => 'ウリエル (SSR)',
+    '3040502000' => 'ハイラ (SSR)',
+    '3040503000' => 'ティラ (SSR)',
+    '3040504000' => '緑谷出久 (SSR)',
+    '3040505000' => '爆豪勝己 (SSR)',
+    '3040506000' => 'トガヒミコ (SSR)',
+    '3040507000' => 'デリフォード (SSR)',
+    '3040509000' => 'ユーリ (SSR)',
+    '3040510000' => 'ロベルティナ (SSR)',
+    '3040513000' => 'リチャード (SSR)',
+    '3040514000' => 'サブリナ (SSR)',
+    '3040516000' => 'ラジエル (SSR)',
+    '3040522000' => 'ポチャッコ (SSR)',
+    '3040523000' => 'スピナー (SSR)',
+    '3040525000' => 'チチリ (SSR)',
+    '3040528000' => 'アミ (SSR)',
+    '3040530000' => 'クロエ (SSR)',
+    '3040531000' => 'スイ (SSR)',
+    '3040533000' => 'さと (SSR)',
+    '3040534000' => 'ミリン (SSR)'
   }.freeze
 
   ENGLISH = {
