@@ -11,6 +11,11 @@ RSpec.describe Granblue::JpWikiTitle do
   let(:euc_jp) { '%A5%D7%A5%EA%A5%AD%A5%E5%A5%A2%20%28SSR%29' }
   let(:truncated) { '%A5%B7%A5%E3%A5%EB%A5%ED%A5%C3%A5%C6%20%28SSR%29%A5%EA%A5%DF%A5%C6%A5%C3%A5%C9%A5%' }
 
+  it 'normalizes leftover template text to the title inside it' do
+    expect(described_class.normalize('{{{link_jpwiki|武器概要/オメガウェポン}}}')).to eq('武器概要/オメガウェポン')
+    expect(described_class.normalize('{{{link_jpwiki|{{{jpname|}}}}}}')).to be_nil
+  end
+
   describe '.decode_with_encoding' do
     it 'decodes UTF-8 with + for spaces' do
       expect(described_class.decode_with_encoding(utf8)).to eq(['ジークフリート (SSR)アナザーバージョン', :utf8])
