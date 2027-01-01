@@ -37,6 +37,7 @@ class User < ApplicationRecord
   has_many :user_edit_keys, dependent: :destroy
   has_many :user_identities, dependent: :destroy
   has_many :extension_auth_codes, dependent: :delete_all
+  has_many :extension_versions, class_name: 'UserExtensionVersion', dependent: :delete_all, inverse_of: :user
   has_many :difficulty_drafts, dependent: :destroy
 
   # Records that belong to a crew, another user's party, or the audit trail

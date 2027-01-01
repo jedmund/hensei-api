@@ -236,14 +236,42 @@ RSpec.describe 'Api::V1::SparkCaptures', type: :request do
   end
 
   describe 'GET /api/v1/sparks' do
-    it 'lists sparks still being drawn first' do
-      newer = create(:saved_spark, user: owner, spark_date: Date.current)
-      draw(points: 10)
+    let(:classic) do
+      { gacha: 'classic', starts: jst(6.months.ago), ends: jst(6.months.from_now), series_id: 502_041, series_number: '1' }
+    end
 
+    def listed_pools
       get '/api/v1/sparks', headers: headers
+      response.parsed_body['results'].pluck('pool')
+    end
 
-      ids = response.parsed_body['results'].pluck('id')
-      expect(ids).to eq([owner.saved_sparks.find_by!(game_spark_key: SparkCapture::Window.new(**window).key).id, newer.id])
+    it 'lists an open Classic spark by its last draw, not first' do
+      travel_to(1.week.ago) { sync(7, window: classic) }
+      create(:saved_spark, user: owner, spark_date: 2.days.ago.to_date, pool: 'flash')
+      expect(listed_pools).to eq(%w[flash classic])
+
+      sync(8, window: classic)
+      expect(listed_pools).to eq(%w[classic flash])
+      expect(response.parsed_body['results'].first['last_drawn_on'])
+        .to eq(Time.current.in_time_zone('Asia/Tokyo').to_date.iso8601)
+    end
+
+    it 'keeps the order when the points are read again without a draw' do
+      travel_to(1.week.ago) { sync(7, window: classic) }
+      create(:saved_spark, user: owner, spark_date: 2.days.ago.to_date, pool: 'flash')
+      sync(7, window: classic)
+
+      expect(listed_pools).to eq(%w[flash classic])
+    end
+
+    it 'never dates a spark back for a draw that arrives late' do
+      draw(points: 20)
+      drawn = owner.saved_sparks.sole.last_drawn_at
+      post '/api/v1/sparks/draws',
+           params: { window: window, draw: { points: 10, count: 10, items: [item('1040029300')],
+                                             observed_at: 1.hour.ago.iso8601 } }.to_json, headers: headers
+
+      expect(owner.saved_sparks.sole).to have_attributes(recorded_draws: 20, last_drawn_at: drawn)
     end
   end
 end

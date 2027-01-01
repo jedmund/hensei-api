@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_040000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -1324,6 +1324,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_040000) do
     t.integer "lock_version", default: 0, null: false
     t.integer "exchanged_points", default: 0, null: false
     t.datetime "game_points_at"
+    t.datetime "last_drawn_at"
     t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
     t.index ["user_id", "game_spark_key"], name: "index_saved_sparks_on_user_id_and_game_spark_key", unique: true, where: "(game_spark_key IS NOT NULL)"
     t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"
@@ -1651,6 +1652,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_040000) do
     t.datetime "created_at", null: false
     t.index ["user_id", "edit_key"], name: "index_user_edit_keys_on_user_id_and_edit_key", unique: true
     t.index ["user_id"], name: "index_user_edit_keys_on_user_id"
+  end
+
+  create_table "user_extension_versions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.string "version", null: false
+    t.string "install_type", default: "unknown", null: false
+    t.datetime "first_seen_at", null: false
+    t.datetime "last_seen_at", null: false
+    t.index ["last_seen_at"], name: "index_user_extension_versions_on_last_seen_at"
+    t.index ["user_id", "version", "install_type"], name: "index_user_extension_versions_on_install", unique: true
   end
 
   create_table "user_identities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -2222,6 +2233,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_040000) do
   add_foreign_key "user_access_changes", "users", column: "actor_id", on_delete: :nullify
   add_foreign_key "user_access_changes", "users", on_delete: :nullify
   add_foreign_key "user_edit_keys", "users"
+  add_foreign_key "user_extension_versions", "users"
   add_foreign_key "user_identities", "users"
   add_foreign_key "weapon_awakenings", "awakenings"
   add_foreign_key "weapon_awakenings", "weapons"
