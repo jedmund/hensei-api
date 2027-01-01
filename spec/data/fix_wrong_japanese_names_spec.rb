@@ -28,17 +28,26 @@ RSpec.describe FixWrongJapaneseNames do
     expect(beak.reload).to have_attributes(name_jp: '編集済み', kamigame: 'page/1', gamewith: '1')
   end
 
-  it "removes Gentiana's page and aura name from Habotan only" do
+  it "replaces Gentiana's page and aura name on Habotan only" do
     page = '<div id="body">蒼紅之舞・竜胆 2040248000.png</div>'
-    habotan = create(:summon, granblue_id: '2040341000', name_jp: '蒼紅之舞・竜胆', aura_name_jp: '九王家の威信',
-                              wiki_raw_jp: page)
-    gentiana = create(:summon, granblue_id: '2040248000', name_jp: '蒼紅之舞・竜胆', aura_name_jp: '九王家の威信',
-                               wiki_raw_jp: page)
+    gentiana = { name_jp: '蒼紅之舞・竜胆', aura_name_jp: '九王家の威信', wiki_raw_jp: page }
+    habotan_id = create(:summon, granblue_id: '2040341000', **gentiana).id
+    gentiana_id = create(:summon, granblue_id: '2040248000', **gentiana).id
 
-    migration.up
+    2.times { migration.up }
 
-    expect(Summon.find(habotan.id)).to have_attributes(name_jp: '蒼紅之舞・葉牡丹', aura_name_jp: nil, wiki_raw_jp: nil)
-    expect(Summon.find(gentiana.id)).to have_attributes(name_jp: '蒼紅之舞・竜胆', aura_name_jp: '九王家の威信',
-                                                        wiki_raw_jp: page)
+    expect(Summon.find(habotan_id)).to have_attributes(name_jp: '蒼紅之舞・葉牡丹', aura_name_jp: '蒼紅之舞・葉牡丹',
+                                                       wiki_raw_jp: described_class::HABOTAN_PAGE)
+    expect(Summon.find(gentiana_id)).to have_attributes(gentiana)
+  end
+
+  it "stores a page the aura build reads Habotan's name and texts from" do
+    extractor = Granblue::Extractors::SummonAuraJpExtractor.new
+    aura = extractor.extract(described_class::HABOTAN_PAGE)
+
+    expect(aura.name).to eq('蒼紅之舞・葉牡丹')
+    described_class::HABOTAN_AURA.each do |uncap_level, text|
+      expect(extractor.text(aura, 'main', uncap_level)).to eq(text)
+    end
   end
 end
