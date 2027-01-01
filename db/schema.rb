@@ -219,7 +219,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.integer "max_hp_transcendence"
     t.integer "max_atk_transcendence"
     t.integer "character_id", default: [], null: false, array: true
-    t.string "wiki_en", default: "", null: false
+    t.string "wiki_en"
     t.date "release_date"
     t.date "flb_date"
     t.date "transcendence_date"
@@ -908,6 +908,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.index ["historical_banner_id", "granblue_id", "role"], name: "index_historical_banner_items_unique", unique: true
     t.index ["historical_banner_id"], name: "index_historical_banner_items_on_historical_banner_id"
   end
+
   create_table "historical_banners", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.string "key", null: false
     t.string "kind", null: false
