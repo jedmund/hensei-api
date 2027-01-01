@@ -180,6 +180,22 @@ module Granblue
         record.try(:name_en).presence || record.try(:granblue_id) || record.id
       end
 
+      # A character without a stored title is looked up by name and rarity, which for a new
+      # version (Halloween, Holiday) is the base character's page. Character pages carry their
+      # game id in the image names, so a page that names other characters and not this one
+      # isn't its own.
+      CHARACTER_ID = /(?<!\d)3\d{2}0\d{6}(?!\d)/
+
+      def self.own_page!(record, html, title)
+        return html unless record.is_a?(Character)
+
+        ids = html.to_s.scan(CHARACTER_ID)
+        return html if ids.empty? || ids.include?(record.granblue_id[/\A\d+/])
+
+        raise Granblue::WikiError.new(code: 200, message: "The page belongs to another character (#{ids.tally.max_by(&:last).first})",
+                                      page: title)
+      end
+
       attr_reader :record
 
       def initialize(record, client: nil, jp_title: nil)
@@ -200,7 +216,7 @@ module Granblue
         return @record.wiki_raw_jp if @record.wiki_raw_jp.present? && !force
         return if @jp_title.blank?
 
-        html = self.class.storable(@record, @client.fetch(@jp_title))
+        html = fetch
         @record.update!(wiki_raw_jp: html, wiki_raw_jp_fetched_at: Time.current)
         html
       end
@@ -213,7 +229,8 @@ module Granblue
         return if @jp_title.blank?
 
         before_request&.call
-        self.class.storable(@record, @client.fetch(@jp_title))
+        html = self.class.storable(@record, @client.fetch(@jp_title))
+        self.class.own_page!(@record, html, @jp_title)
       end
     end
   end
