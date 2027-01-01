@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -244,6 +244,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.string "character_skill_build_fingerprint"
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.boolean "provisional", default: false, null: false
     t.index ["granblue_id", "style_swap"], name: "index_characters_on_granblue_id_and_style_swap", unique: true
     t.index ["latest_date", "id"], name: "index_characters_on_latest_date", order: { latest_date: :desc }
     t.index ["name_en"], name: "index_characters_on_name_en", opclass: :gin_trgm_ops, using: :gin
@@ -671,6 +672,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.decimal "percent", null: false
     t.boolean "rate_up", default: false, null: false
     t.string "name"
+    t.string "character_name"
+    t.string "season"
     t.index ["gacha_banner_id", "tab", "reward_id"], name: "index_gacha_banner_rates_on_banner_tab_reward", unique: true
     t.index ["gacha_banner_id"], name: "index_gacha_banner_rates_on_gacha_banner_id"
   end
@@ -1613,6 +1616,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.string "aura_name_en"
     t.string "aura_name_jp"
+    t.boolean "provisional", default: false, null: false
     t.index ["granblue_id"], name: "index_summons_on_granblue_id_unique", unique: true
     t.index ["latest_date", "id"], name: "index_summons_on_latest_date", order: { latest_date: :desc }
     t.index ["name_en"], name: "index_summons_on_name_en", opclass: :gin_trgm_ops, using: :gin
@@ -2010,6 +2014,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_31_110000) do
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.uuid "collab_event_id"
+    t.boolean "provisional", default: false, null: false
     t.index ["collab_event_id"], name: "index_weapons_on_collab_event_id"
     t.index ["forge_chain_id"], name: "index_weapons_on_forge_chain_id"
     t.index ["forged_from"], name: "index_weapons_on_forged_from"

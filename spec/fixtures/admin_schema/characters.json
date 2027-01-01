@@ -247,6 +247,7 @@
     "wiki_raw": "scalar",
     "gamewith": "scalar",
     "kamigame": "scalar",
+    "provisional": "scalar",
     "nicknames_en": "array",
     "nicknames_jp": "array",
     "character_id": "array",
