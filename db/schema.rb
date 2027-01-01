@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
+ActiveRecord::Schema[8.1].define(version: 2027_01_01_000002) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -219,7 +219,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.integer "max_hp_transcendence"
     t.integer "max_atk_transcendence"
     t.integer "character_id", default: [], null: false, array: true
-    t.string "wiki_en", default: "", null: false
+    t.string "wiki_en"
     t.date "release_date"
     t.date "flb_date"
     t.date "transcendence_date"
@@ -244,6 +244,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.string "character_skill_build_fingerprint"
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.boolean "provisional", default: false, null: false
     t.index ["granblue_id", "style_swap"], name: "index_characters_on_granblue_id_and_style_swap", unique: true
     t.index ["latest_date", "id"], name: "index_characters_on_latest_date", order: { latest_date: :desc }
     t.index ["name_en"], name: "index_characters_on_name_en", opclass: :gin_trgm_ops, using: :gin
@@ -578,6 +579,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.integer "position", default: 0, null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.integer "unlock_day"
     t.index ["event_id", "raid_id"], name: "index_event_raids_on_event_id_and_raid_id", unique: true
     t.index ["raid_id"], name: "index_event_raids_on_raid_id"
   end
@@ -602,6 +604,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.string "kamigame"
     t.string "image_key_jp"
     t.integer "second_element"
+    t.integer "raid_unlock_hour"
     t.index ["ends_at"], name: "index_events_on_ends_at"
     t.index ["event_number"], name: "index_events_on_unite_and_fight_event_number", unique: true, where: "((kind = 3) AND (event_number IS NOT NULL))"
     t.index ["kind"], name: "index_events_on_kind"
@@ -669,6 +672,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.decimal "percent", null: false
     t.boolean "rate_up", default: false, null: false
     t.string "name"
+    t.string "character_name"
+    t.string "season"
     t.index ["gacha_banner_id", "tab", "reward_id"], name: "index_gacha_banner_rates_on_banner_tab_reward", unique: true
     t.index ["gacha_banner_id"], name: "index_gacha_banner_rates_on_gacha_banner_id"
   end
@@ -894,6 +899,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.index ["recorded_by_id"], name: "index_gw_individual_scores_on_recorded_by_id"
   end
 
+  create_table "historical_banner_items", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "historical_banner_id", null: false
+    t.string "granblue_id", null: false
+    t.string "item_type", null: false
+    t.string "role", null: false
+    t.string "wiki_name", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["granblue_id"], name: "index_historical_banner_items_on_granblue_id"
+    t.index ["historical_banner_id", "granblue_id", "role"], name: "index_historical_banner_items_unique", unique: true
+    t.index ["historical_banner_id"], name: "index_historical_banner_items_on_historical_banner_id"
+  end
+
+  create_table "historical_banners", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.string "key", null: false
+    t.string "kind", null: false
+    t.string "pool", null: false
+    t.string "name"
+    t.datetime "starts_at", null: false
+    t.datetime "ends_at"
+    t.decimal "ssr_rate"
+    t.string "source_key", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["key"], name: "index_historical_banners_on_key", unique: true
+    t.index ["pool", "starts_at"], name: "index_historical_banners_on_pool_and_starts_at"
+  end
+
   create_table "job_accessories", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "job_id"
     t.string "name_en", null: false
@@ -947,6 +980,25 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.index ["base_job_id"], name: "index_jobs_on_base_job_id"
     t.index ["granblue_id"], name: "index_jobs_on_granblue_id", unique: true
     t.index ["updated_at"], name: "index_jobs_on_updated_at"
+  end
+
+  create_table "notifications", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "recipient_id", null: false
+    t.uuid "actor_id"
+    t.integer "kind", null: false
+    t.string "subject_type", null: false
+    t.uuid "subject_id", null: false
+    t.string "group_key"
+    t.integer "count", default: 1, null: false
+    t.jsonb "payload", default: {}, null: false
+    t.datetime "read_at"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["actor_id"], name: "index_notifications_on_actor_id"
+    t.index ["recipient_id", "group_key"], name: "index_notifications_on_recipient_id_and_group_key", where: "(read_at IS NULL)"
+    t.index ["recipient_id", "updated_at"], name: "index_notifications_on_recipient_id_and_updated_at"
+    t.index ["recipient_id"], name: "index_notifications_on_recipient_id"
+    t.index ["subject_type", "subject_id"], name: "index_notifications_on_subject_type_and_subject_id"
   end
 
   create_table "oauth_access_grants", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1253,6 +1305,34 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.index ["updated_at"], name: "index_raids_on_updated_at"
   end
 
+  create_table "saved_sparks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.date "spark_date", null: false
+    t.integer "draws", default: 300, null: false
+    t.string "pool"
+    t.string "season"
+    t.string "characters", default: [], null: false, array: true
+    t.string "moons", default: [], null: false, array: true
+    t.string "summons", default: [], null: false, array: true
+    t.string "sparked_column"
+    t.integer "sparked_index"
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.jsonb "sparked_marks", default: [], null: false
+    t.uuid "collab_event_id"
+    t.string "game_spark_key"
+    t.datetime "game_spark_ends_at"
+    t.integer "game_points"
+    t.integer "recorded_draws", default: 0, null: false
+    t.integer "lock_version", default: 0, null: false
+    t.integer "exchanged_points", default: 0, null: false
+    t.datetime "game_points_at"
+    t.datetime "last_drawn_at"
+    t.index ["collab_event_id"], name: "index_saved_sparks_on_collab_event_id"
+    t.index ["user_id", "game_spark_key"], name: "index_saved_sparks_on_user_id_and_game_spark_key", unique: true, where: "(game_spark_key IS NOT NULL)"
+    t.index ["user_id", "spark_date"], name: "index_saved_sparks_on_user_id_and_spark_date"
+  end
+
   create_table "skill_effects", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
     t.uuid "character_skill_version_id", null: false
     t.uuid "status_id"
@@ -1368,6 +1448,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.check_constraint "(owner_type IS NULL) = (owner_id IS NULL)", name: "sources_owner_pair"
     t.check_constraint "kind::text = ANY (ARRAY['wiki_raw'::character varying::text, 'wiki_raw_jp'::character varying::text, 'game_raw_en'::character varying::text, 'game_raw_jp'::character varying::text, 'wiki_status_list'::character varying::text, 'jp_skill_text'::character varying::text, 'expanded'::character varying::text, 'transclusion'::character varying::text, 'family_template'::character varying::text, 'icon_snapshot'::character varying::text, 'wiki_cargo'::character varying::text])", name: "sources_kind"
     t.check_constraint "page_kind IS NULL OR (page_kind::text = ANY (ARRAY['inline'::character varying::text, 'series_template'::character varying::text, 'key_determined'::character varying::text]))", name: "sources_page_kind"
+  end
+
+  create_table "spark_draws", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "saved_spark_id", null: false
+    t.integer "points_after", null: false
+    t.string "digest", null: false
+    t.integer "draw_count", null: false
+    t.jsonb "items", default: [], null: false
+    t.datetime "observed_at", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["saved_spark_id", "points_after", "digest"], name: "index_spark_draws_on_draw", unique: true
   end
 
   create_table "sparks", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1524,6 +1616,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.string "aura_name_en"
     t.string "aura_name_jp"
+    t.boolean "provisional", default: false, null: false
     t.index ["granblue_id"], name: "index_summons_on_granblue_id_unique", unique: true
     t.index ["latest_date", "id"], name: "index_summons_on_latest_date", order: { latest_date: :desc }
     t.index ["name_en"], name: "index_summons_on_name_en", opclass: :gin_trgm_ops, using: :gin
@@ -1563,6 +1656,16 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.datetime "created_at", null: false
     t.index ["user_id", "edit_key"], name: "index_user_edit_keys_on_user_id_and_edit_key", unique: true
     t.index ["user_id"], name: "index_user_edit_keys_on_user_id"
+  end
+
+  create_table "user_extension_versions", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "user_id", null: false
+    t.string "version", null: false
+    t.string "install_type", default: "unknown", null: false
+    t.datetime "first_seen_at", null: false
+    t.datetime "last_seen_at", null: false
+    t.index ["last_seen_at"], name: "index_user_extension_versions_on_last_seen_at"
+    t.index ["user_id", "version", "install_type"], name: "index_user_extension_versions_on_install", unique: true
   end
 
   create_table "user_identities", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1617,6 +1720,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.datetime "deletion_scheduled_at"
     t.datetime "wiki_export_guidelines_accepted_at"
     t.datetime "last_seen_at"
+    t.datetime "notifications_seen_at"
+    t.boolean "spark_capture", default: true, null: false
     t.index "lower((display_name)::text) text_pattern_ops", name: "index_users_on_lower_display_name"
     t.index "lower((username)::text) text_pattern_ops", name: "index_users_on_lower_username", unique: true
     t.index ["collection_privacy"], name: "index_users_on_collection_privacy"
@@ -1908,6 +2013,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
     t.datetime "weapon_skill_built_at"
     t.datetime "created_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
     t.datetime "updated_at", default: -> { "CURRENT_TIMESTAMP" }, null: false
+    t.uuid "collab_event_id"
+    t.boolean "provisional", default: false, null: false
+    t.index ["collab_event_id"], name: "index_weapons_on_collab_event_id"
     t.index ["forge_chain_id"], name: "index_weapons_on_forge_chain_id"
     t.index ["forged_from"], name: "index_weapons_on_forged_from"
     t.index ["granblue_id"], name: "index_weapons_on_granblue_id_unique", unique: true
@@ -2075,6 +2183,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
   add_foreign_key "gw_individual_scores", "crew_memberships"
   add_foreign_key "gw_individual_scores", "phantom_players"
   add_foreign_key "gw_individual_scores", "users", column: "recorded_by_id"
+  add_foreign_key "historical_banner_items", "historical_banners", on_delete: :cascade
+  add_foreign_key "notifications", "users", column: "actor_id", on_delete: :nullify
+  add_foreign_key "notifications", "users", column: "recipient_id", on_delete: :cascade
   add_foreign_key "oauth_access_grants", "oauth_applications", column: "application_id"
   add_foreign_key "oauth_access_tokens", "oauth_applications", column: "application_id"
   add_foreign_key "parties", "difficulties"
@@ -2109,6 +2220,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
   add_foreign_key "playlist_parties", "playlists"
   add_foreign_key "playlists", "users"
   add_foreign_key "raids", "raid_groups", column: "group_id", name: "raids_group_id_fkey"
+  add_foreign_key "saved_sparks", "events", column: "collab_event_id", on_delete: :nullify
+  add_foreign_key "saved_sparks", "users", on_delete: :cascade
   add_foreign_key "skill_effects", "character_skill_versions"
   add_foreign_key "skill_effects", "statuses"
   add_foreign_key "skill_values", "skills"
@@ -2116,6 +2229,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
   add_foreign_key "solomonis_expeditions", "parties", on_delete: :cascade
   add_foreign_key "solomonis_expeditions", "users", on_delete: :nullify
   add_foreign_key "solomonis_guide_effects", "characters", on_delete: :nullify
+  add_foreign_key "spark_draws", "saved_sparks", on_delete: :cascade
   add_foreign_key "summon_calls", "skills"
   add_foreign_key "summon_calls", "skills", column: "alt_skill_id"
   add_foreign_key "summons", "summon_series"
@@ -2124,6 +2238,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
   add_foreign_key "user_access_changes", "users", column: "actor_id", on_delete: :nullify
   add_foreign_key "user_access_changes", "users", on_delete: :nullify
   add_foreign_key "user_edit_keys", "users"
+  add_foreign_key "user_extension_versions", "users"
   add_foreign_key "user_identities", "users"
   add_foreign_key "weapon_awakenings", "awakenings"
   add_foreign_key "weapon_awakenings", "weapons"
@@ -2135,6 +2250,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_22_100000) do
   add_foreign_key "weapon_skill_effects", "weapon_skill_versions", on_delete: :cascade
   add_foreign_key "weapon_skill_versions", "skills"
   add_foreign_key "weapon_skill_versions", "weapon_skills"
+  add_foreign_key "weapons", "events", column: "collab_event_id", on_delete: :nullify
   add_foreign_key "weapons", "weapon_series"
   add_foreign_key "weapons", "weapon_series_variants"
   add_foreign_key "wonder_effect_links", "wonder_effects"

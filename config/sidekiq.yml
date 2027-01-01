@@ -26,6 +26,14 @@
       cron: "30 4 * * *" # Daily at 04:30 UTC
       class: AccountDeletion::PurgeJob
       queue: maintenance
+    notification_cleanup:
+      cron: "20 4 * * *" # Daily at 04:20 UTC
+      class: Notifications::CleanupJob
+      queue: maintenance
+    extension_version_cleanup:
+      cron: "25 4 * * *" # Daily at 04:25 UTC
+      class: ExtensionVersions::CleanupJob
+      queue: maintenance
     gacha_exchange_rate:
       cron: "0 17 * * *"
       class: GachaSimulation::ExchangeRateJob
@@ -33,4 +41,8 @@
     summon_stale_pages:
       cron: "0 5 * * 1" # Mondays at 05:00 UTC: refetch summon pages older than the wiki
       class: SummonAuras::RefreshStalePagesJob
+      queue: maintenance
+    extension_version_sync:
+      cron: "5 * * * *" # Hourly: the extension's latest GitHub release
+      class: AppUpdates::SyncExtensionVersionJob
       queue: maintenance

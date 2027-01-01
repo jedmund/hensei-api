@@ -51,6 +51,8 @@ module Api
           filter :subaura, type: :boolean
           filter :limit, type: :boolean
           filter :support_eligible, type: :boolean
+          # Added from the game by the gacha import, not yet checked by an editor
+          filter :provisional, type: :boolean
 
           flag :missing_name_jp, "summons.name_jp IS NULL OR summons.name_jp = ''"
           flag :no_auras, "NOT #{AURA_EXISTS}"

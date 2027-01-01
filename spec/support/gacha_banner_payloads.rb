@@ -27,7 +27,7 @@ module GachaBannerPayloads
       { 'rarity' => rarity, 'category' => category,
         'item' => items.map do |id, _, _, rate, up|
           { 'name' => "Item #{id}", 'drop_rate' => rate, 'reward_id' => id.to_i, 'incidence' => up ? '1' : nil,
-            'is_season' => false }
+            'character_name' => category.zero? ? "Character #{id}" : nil, 'is_season' => false }
         end }
     end
     { 'ratio' => ratio.map { |rare, value| { 'rare' => rare, 'ratio' => value } }, 'appear' => groups, 'tab_type' => 1 }

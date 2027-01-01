@@ -174,6 +174,46 @@ RSpec.describe 'Weapons API', type: :request do
       expect(weapon.reload.max_exorcism_level).to eq(5)
     end
 
+    context 'with a collab event' do
+      let(:collab) { create(:event, kind: :collab, name_en: 'Collab One') }
+      let!(:collab_weapon) { create(:weapon, promotions: [GranblueEnums::PROMOTIONS[:Collab]]) }
+
+      it 'links a Collab-only weapon to a collab event' do
+        patch "/api/v1/weapons/#{collab_weapon.id}",
+              params: { weapon: { collab_event_id: collab.id } }.to_json, headers: editor_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(response.parsed_body['collab_event']).to include('id' => collab.id, 'name' => { 'en' => 'Collab One', 'ja' => collab.name_jp })
+        expect(collab_weapon.reload.collab_event).to eq(collab)
+      end
+
+      it 'rejects an event that is not a collab' do
+        story = create(:event, kind: :story_event)
+        patch "/api/v1/weapons/#{collab_weapon.id}",
+              params: { weapon: { collab_event_id: story.id } }.to_json, headers: editor_headers
+
+        expect(response).to have_http_status(:unprocessable_content)
+        expect(collab_weapon.reload.collab_event_id).to be_nil
+      end
+
+      it 'clears the link when Collab stops being the only promotion' do
+        collab_weapon.update!(collab_event: collab)
+        patch "/api/v1/weapons/#{collab_weapon.id}",
+              params: { weapon: { promotions: [1, 10], collab_event_id: collab.id } }.to_json,
+              headers: editor_headers
+
+        expect(response).to have_http_status(:ok)
+        expect(collab_weapon.reload.collab_event_id).to be_nil
+      end
+
+      it 'unlinks weapons when the collab event is deleted' do
+        collab_weapon.update!(collab_event: collab)
+        collab.destroy!
+
+        expect(collab_weapon.reload.collab_event_id).to be_nil
+      end
+    end
+
     context 'when the weapon has stored wikitext' do
       let(:fetched_at) { 2.days.ago.change(usec: 0) }
       let!(:stored) { create(:weapon, wiki_raw: '{{Stored}}', wiki_raw_fetched_at: fetched_at) }

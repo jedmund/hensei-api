@@ -13,12 +13,15 @@ Rails.application.routes.draw do
 
   scope path: path_prefix, module: 'api/v1', defaults: { format: :json } do
     get 'gacha/catalogue', to: 'gacha#catalogue'
+    get 'gacha/rate_ups', to: 'historical_banners#rate_ups'
+    get 'gacha/pool_on', to: 'historical_banners#pool_on'
     post 'gacha/simulations', to: 'gacha#simulations'
     post 'gacha/until', to: 'gacha#until_result'
     post 'gacha/odds', to: 'gacha#odds'
     get 'gacha/jobs/:token', to: 'gacha#job'
     post 'gacha/banners', to: 'gacha_banners#create'
     get 'gacha/banners/refetch', to: 'gacha_banners#refetch'
+    post 'gacha/banners/units', to: 'gacha_banners#unit'
     resources :parties, only: %i[index create update destroy]
     get 'users/me', to: 'users#me'
     get 'users/me/identities', to: 'user_identities#index'
@@ -464,6 +467,16 @@ Rails.application.routes.draw do
       end
     end
 
+    # The current user's notifications (GBF-82)
+    resources :notifications, only: :index do
+      collection do
+        get :unread_count
+        post :seen
+        post :read_all
+      end
+      post :read, on: :member
+    end
+
     # Pending phantom claims for current user (outside crew context)
     get :pending_phantom_claims, to: 'phantom_claims#index'
 
@@ -512,6 +525,12 @@ Rails.application.routes.draw do
     resources :playlists, only: [:create, :update, :destroy] do
       resources :parties, controller: 'playlist_parties', only: [:create, :destroy]
     end
+
+    # The current user's saved sparks (private to their owner)
+    # Draws and spark points the extension reads from the game
+    post 'sparks/draws', to: 'spark_captures#draw'
+    post 'sparks/points', to: 'spark_captures#points'
+    resources :sparks, controller: 'saved_sparks', only: %i[index show create update destroy]
 
     # Reading collections - works for any user with privacy check
     scope 'users/:user_id', user_id: /[^\/]+/ do

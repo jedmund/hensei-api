@@ -57,6 +57,7 @@ Metrics/ClassLength:
     - 'lib/granblue/parsers/character_parser.rb'
     - 'lib/granblue/parsers/character_skills/builder.rb'
     - 'lib/granblue/parsers/wiki_data_parser.rb'
+    - 'script/fetch_gacha_rates.rb'
 
 # Offense count: 82
 # Configuration parameters: AllowedMethods, AllowedPatterns, Max.

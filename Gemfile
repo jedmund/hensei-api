@@ -141,3 +141,7 @@ group :test do
 end
 
 gem "rack-attack", "~> 6.8"
+
+# Listed so the patched version is used and audited. Without it the app loads
+# the older copy that comes with Ruby.
+gem 'psych', '>= 5.5.4'

@@ -36,6 +36,17 @@ class Event < ApplicationRecord
   # Kinds themed around a boss element: they require an element, and their
   # home sections only show teams of the advantaged element(s).
   ELEMENT_THEMED_KINDS = %w[unite_and_fight dread_barrage exo_crucible records_of_the_ten].freeze
+  # Raids that open after the event starts, as days after starts_at, by kind
+  # and raid slug (owner, 2026-11-24). Linking one fills in its unlock_day,
+  # which editors can change per event; other raids, and every raid of other
+  # kinds, open with the event.
+  RAID_UNLOCK_DAYS = {
+    'unite_and_fight' => { 'nm100' => 2, 'nm150' => 2, 'nm200' => 3, 'nm250' => 4 },
+    'dread_barrage' => { 'db135' => 2, 'db175' => 3, 'db215' => 4 }
+  }.freeze
+  # The JST hour new events of these kinds open scheduled raids at, on their
+  # day (owner, 2026-11-25); editors can change raid_unlock_hour per event.
+  RAID_UNLOCK_HOURS = { 'unite_and_fight' => 0, 'dread_barrage' => 19 }.freeze
   enum :status, { draft: 0, approved: 1, hidden: 2 }, validate: true
   enum :element, ELEMENTS, validate: { allow_nil: true }
   # A second boss element, for runs whose bosses share two weaknesses (Records
@@ -45,6 +56,12 @@ class Event < ApplicationRecord
   has_many :event_raids, -> { order(:position) }, dependent: :destroy, inverse_of: :event
   has_many :raids, through: :event_raids
   has_many :featured_parties, dependent: :destroy
+  # Collab-only weapons from this collab; deleting it leaves them unlinked
+  has_many :collab_weapons, class_name: 'Weapon', foreign_key: :collab_event_id, inverse_of: :collab_event,
+                            dependent: :nullify
+  # Saved sparks drawn on this collab; deleting it leaves them on the Collab pool
+  has_many :collab_sparks, class_name: 'SavedSpark', foreign_key: :collab_event_id, inverse_of: :collab_event,
+                           dependent: :nullify
   # Crew Guild War scores hang off these; an event with any can't be destroyed.
   has_many :crew_gw_participations, dependent: :restrict_with_error
   has_many :crews, through: :crew_gw_participations
@@ -54,17 +71,21 @@ class Event < ApplicationRecord
   # Kamigame path under /グラブル/ (without .html), folder included: most events
   # are under イベント/, Exo Crucible under 神滅戦/
   normalizes :wiki_en, with: ->(title) { Granblue::WikiTitle.normalize(title) }
+  normalizes :kamigame, with: ->(path) { Granblue::KamigamePath.normalize(path) }
   validates :wiki_en, :kamigame, length: { maximum: 255 }
   validates :gamewith, format: { with: /\A\d+\z/, message: 'must be a GameWith article number' }, allow_blank: true
   validates :name_jp, length: { maximum: 255 }
   validates :starts_at, :ends_at, presence: true
   validates :series, inclusion: { in: SERIES }, allow_nil: true
   validates :element, presence: true, if: :element_themed?
+  validates :raid_unlock_hour, numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 23 }, allow_nil: true
   validates :event_number, numericality: { only_integer: true, greater_than: 0 }, allow_nil: true
   validates :event_number, uniqueness: { conditions: -> { where(kind: kinds[:unite_and_fight]) } },
                            allow_nil: true, if: :unite_and_fight?
   # The crew pages find a Guild War by its number.
   validates :event_number, presence: true, if: :unite_and_fight?
+  # A new Guild War or Dread Barrage opens its scheduled raids at the kind's hour
+  before_validation(on: :create) { self.raid_unlock_hour ||= RAID_UNLOCK_HOURS[kind] }
   validate :ends_after_start
   validate :second_element_pairs_with_element
 
@@ -151,6 +172,48 @@ class Event < ApplicationRecord
     self
   end
 
+  # When a raid with this unlock_day opens: on the JST calendar day that many
+  # days after the start, at raid_unlock_hour; without an hour, that many
+  # whole days after the start
+  def raid_unlocks_at(day)
+    return unless day && starts_at
+    return starts_at + day.days unless raid_unlock_hour
+
+    (starts_at.in_time_zone(GW_TIME_ZONE).to_date + day).in_time_zone(GW_TIME_ZONE).change(hour: raid_unlock_hour)
+  end
+
+  # The day `raid` opens on by the schedule (RAID_UNLOCK_DAYS), or nil when
+  # it opens with the event.
+  def scheduled_unlock_day(raid)
+    RAID_UNLOCK_DAYS.dig(kind, raid&.slug)
+  end
+
+  # Sets the days linked raids open on, from { raid_id => whole days after
+  # the start }; a blank day opens the raid with the event. Raids left out
+  # keep their day. Returns self, or nil (with errors on :raid_unlock_days)
+  # for a raid that isn't linked, a day that isn't a whole number, or one
+  # after the event.
+  def assign_raid_unlock_days(days)
+    days = parse_unlock_days(days)
+    rows = event_raids.index_by(&:raid_id)
+    unlinked = days.keys - rows.keys
+    if unlinked.any?
+      errors.add(:raid_unlock_days, "not linked: #{unlinked.join(', ')}")
+      return nil
+    end
+
+    days.each { |raid_id, day| rows[raid_id].unlock_day = day }
+    invalid = rows.values_at(*days.keys).reject(&:valid?)
+    invalid.each { |row| errors.add(:raid_unlock_days, "#{row.raid_id} #{row.errors.full_messages.to_sentence}") }
+    return nil if invalid.any?
+
+    transaction { rows.each_value { |row| row.save! if row.changed? } }
+    self
+  rescue ArgumentError, TypeError
+    errors.add(:raid_unlock_days, 'must be whole numbers of days')
+    nil
+  end
+
   # First and last JST calendar days, as Guild War pages show them.
   def start_date
     starts_at&.in_time_zone(GW_TIME_ZONE)&.to_date
@@ -204,6 +267,14 @@ class Event < ApplicationRecord
   end
 
   private
+
+  # { raid_id => Integer or nil } from { raid_id => day or blank }. Raises
+  # ArgumentError on a day that isn't a whole number.
+  def parse_unlock_days(days)
+    (days.respond_to?(:to_h) ? days.to_h : {}).to_h do |raid_id, day|
+      [raid_id.to_s, day.presence && Integer(day.to_s, 10)]
+    end
+  end
 
   def ends_after_start
     return unless starts_at && ends_at

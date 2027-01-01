@@ -21,6 +21,19 @@ module Api
         render json: { error: 'Expected JSON' }, status: :bad_request
       end
 
+      # Adds a unit the banner has and the catalogue doesn't, from its Journal
+      # page (see GachaSimulation::UnitImport)
+      def unit
+        body = JSON.parse(request.raw_post)
+        raise GachaSimulation::ValidationError, 'Expected a unit' unless body.is_a?(Hash)
+
+        result = GachaSimulation::UnitImport.call(body['kind'], body['data'])
+        Rails.logger.info("gacha unit=#{result['id']} kind=#{body['kind']} status=#{result['status']}")
+        render json: result, status: result['status'] == 'created' ? :created : :ok
+      rescue JSON::ParserError
+        render json: { error: 'Expected JSON' }, status: :bad_request
+      end
+
       # Whether a curator asked for the game's banner to be read again (see
       # GachaSimulation::Refresh)
       def refetch

@@ -83,8 +83,9 @@ module Api
                          .select('DISTINCT ON (update_type) update_type, version, updated_at')
                          .order(:update_type, updated_at: :desc)
 
+        extension_version = request.headers['X-Extension-Version']
         result = latest_updates.to_h do |update|
-          [update.update_type, { version: update.version, updated_at: update.updated_at }]
+          [update.update_type, { version: update.version_for(extension_version), updated_at: update.updated_at }]
         end
 
         render json: result
@@ -105,7 +106,8 @@ module Api
 
       # Stamps the signed-in user's last_seen_at (admins see it in the Users
       # section) and the extension version from X-Extension-Version, in one
-      # write. Most requests write nothing.
+      # write, and keeps the version in the user's history. Most requests
+      # write nothing.
       def record_activity
         return unless current_user
 
@@ -115,7 +117,10 @@ module Api
         changes[:last_seen_at] = now if last_seen.nil? || last_seen < now - LAST_SEEN_INTERVAL
 
         version = request.headers['X-Extension-Version'].presence
+        version = nil unless UserExtensionVersion::FORMAT.match?(version)
         if version
+          UserExtensionVersion.record(current_user, version: version,
+                                                    install_type: request.headers['X-Extension-Install'])
           last_at = current_user.last_extension_version_at
           stale = last_at.nil? || last_at < now - EXTENSION_VERSION_INTERVAL
           if current_user.last_extension_version != version || stale

@@ -174,6 +174,8 @@ module Api
       view :full do
         include_view :stats
         include_view :grid
+        # Added from the game when a banner started, and not checked by an editor yet
+        field :provisional
         # When the stored wikitext was fetched (EN gbf.wiki / JP gbf-wiki.com). Read from
         # `sources` (a query per weapon), so only when the weapon itself is rendered
         # (source_dates: true), not for each weapon nested in a party or collection.
@@ -208,6 +210,17 @@ module Api
         end
 
         fields :gamewith, :kamigame
+
+        # The collab a Collab-only weapon belongs to
+        field :collab_event do |w|
+          next nil if w.collab_event.blank?
+
+          {
+            id: w.collab_event.id,
+            name: { en: w.collab_event.name_en, ja: w.collab_event.name_jp },
+            starts_at: w.collab_event.starts_at
+          }
+        end
 
         field :forge_chain do |w|
           next nil if w.forge_chain_id.blank?

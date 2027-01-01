@@ -57,7 +57,7 @@ module Api
       view :settings do
         include_view :minimal
         fields :email, :email_verified, :import_weapons, :default_import_visibility,
-               :last_extension_version, :last_extension_version_at
+               :last_extension_version, :last_extension_version_at, :spark_capture
         field :has_crew do |user|
           user.crew.present?
         end

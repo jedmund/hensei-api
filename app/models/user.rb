@@ -8,8 +8,10 @@ class User < ApplicationRecord
   ##### ActiveRecord Associations
   has_many :parties, dependent: :destroy
   has_many :playlists, dependent: :destroy
+  has_many :saved_sparks, dependent: :delete_all
   has_many :favorites, dependent: :destroy
   has_many :party_stickers, dependent: :destroy
+  has_many :notifications, foreign_key: :recipient_id, inverse_of: :recipient, dependent: :delete_all
   has_many :collection_characters, dependent: :destroy
   has_many :collection_weapons, dependent: :destroy
   has_many :collection_summons, dependent: :destroy
@@ -35,6 +37,7 @@ class User < ApplicationRecord
   has_many :user_edit_keys, dependent: :destroy
   has_many :user_identities, dependent: :destroy
   has_many :extension_auth_codes, dependent: :delete_all
+  has_many :extension_versions, class_name: 'UserExtensionVersion', dependent: :delete_all, inverse_of: :user
   has_many :difficulty_drafts, dependent: :destroy
 
   # Records that belong to a crew, another user's party, or the audit trail

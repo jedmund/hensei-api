@@ -73,7 +73,7 @@ module Granblue
 
         # External links - parse URLs to extract values
         suggestions[:gamewith] = parse_gamewith_url(data['link_gamewith']) if data['link_gamewith'].present?
-        suggestions[:kamigame] = parse_kamigame_url(data['link_kamigame'], :character) if data['link_kamigame'].present?
+        suggestions[:kamigame] = Granblue::KamigamePath.from_wiki(data['link_kamigame'], :character, rarity: suggestions[:rarity])
 
         # Season comes from the series field, with obtain as a fallback
         obtain = data['obtain'].to_s.downcase
@@ -179,7 +179,7 @@ module Granblue
 
         # External links - parse URLs to extract values
         suggestions[:gamewith] = parse_gamewith_url(data['link_gamewith']) if data['link_gamewith'].present?
-        suggestions[:kamigame] = parse_kamigame_url(data['link_kamigame'], :weapon) if data['link_kamigame'].present?
+        suggestions[:kamigame] = Granblue::KamigamePath.from_wiki(data['link_kamigame'], :weapon, rarity: suggestions[:rarity])
 
         # Recruits (character recruited by this weapon)
         suggestions[:recruits] = data['recruit'] if data['recruit'].present?
@@ -242,7 +242,7 @@ module Granblue
 
         # External links - parse URLs to extract values
         suggestions[:gamewith] = parse_gamewith_url(data['link_gamewith']) if data['link_gamewith'].present?
-        suggestions[:kamigame] = parse_kamigame_url(data['link_kamigame'], :summon) if data['link_kamigame'].present?
+        suggestions[:kamigame] = Granblue::KamigamePath.from_wiki(data['link_kamigame'], :summon, rarity: suggestions[:rarity])
 
         suggestions.compact
       end
@@ -299,54 +299,6 @@ module Granblue
         elsif /^\d+$/.match?(value)
           value
         end
-      end
-
-      # Parse Kamigame value to extract Japanese slug
-      # Handles multiple formats:
-      # - Full URL: https://kamigame.jp/グラブル/キャラクター/SSR水着リッチ.html
-      # - Direct Japanese slug: SSR水着リッチ or SSR/アグニス
-      # - Template syntax: {{{link_kamigame|VALUE}}}
-      # entity_type: :character, :weapon, :summon
-      def self.parse_kamigame_url(value, entity_type)
-        return nil if value.blank?
-
-        value = value.to_s.strip
-
-        # Handle MediaWiki template syntax {{{link_kamigame|VALUE}}}
-        # This may contain nested templates like {{{jpname|}}}
-        if value =~ /\{\{\{link_kamigame\|([^}]*)\}\}\}/
-          extracted = ::Regexp.last_match(1)
-          # If the extracted value contains nested templates, skip it
-          return nil if extracted.include?('{{{')
-          return nil if extracted.blank?
-
-          value = extracted
-        end
-
-        # URL decode to handle percent-encoded Japanese characters
-        decoded = URI.decode_www_form_component(value)
-
-        # Check if it's a full URL
-        if decoded.include?('kamigame.jp')
-          case entity_type
-          when :character
-            # https://kamigame.jp/グラブル/キャラクター/SSR水着リッチ.html -> SSR水着リッチ
-            ::Regexp.last_match(1) if decoded =~ %r{キャラクター/([^/]+)\.html$}
-          when :weapon
-            # https://kamigame.jp/グラブル/武器/SSR/ブラインド.html -> ブラインド
-            ::Regexp.last_match(1) if decoded =~ %r{武器/(?:SSR|SR|R)/([^/]+)\.html$}
-          when :summon
-            # https://kamigame.jp/グラブル/召喚石/SSR/アグニス.html -> SSR/アグニス
-            ::Regexp.last_match(1) if decoded =~ %r{召喚石/((?:SSR|SR|R)/[^/]+)\.html$}
-          end
-        else
-          # Assume it's already just the slug value
-          # Remove .html extension if present
-          decoded.sub(/\.html$/, '')
-        end
-      rescue ArgumentError
-        # Handle invalid URL encoding
-        nil
       end
 
       # Maps series values to CharacterSeason enum values

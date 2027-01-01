@@ -24,7 +24,7 @@ module Api
                        description granblue_id picture element language gender private
                        theme show_gamertag wiki_profile youtube collection_privacy
                        import_weapons default_import_visibility simple_portraits
-                       default_rep_view timezone support_summons_public].freeze
+                       default_rep_view timezone support_summons_public spark_capture].freeze
 
       # Flags that only ever turn on, each stamping its timestamp the first
       # time it's sent as true. Only the flag is accepted, never the timestamp.

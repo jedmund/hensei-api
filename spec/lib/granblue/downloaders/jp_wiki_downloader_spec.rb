@@ -34,6 +34,18 @@ RSpec.describe Granblue::Downloaders::JpWikiDownloader do
       expect(Granblue::WikiThrottle).to have_received(:wait).exactly(fetches).times
     end
 
+    it 'skips rows whose title is a page shared by many items' do
+      weapons = [create(:weapon, wiki_ja: '武器SR'), create(:weapon, wiki_ja: '武器概要/オメガウェポン')]
+      client = instance_double(Granblue::Parsers::JpWiki)
+      allow(Granblue::Parsers::JpWiki).to receive(:new).and_return(client)
+      allow(client).to receive(:fetch)
+
+      result = described_class.backfill(model: Weapon, ids: weapons.map(&:granblue_id), force: true, io: StringIO.new)
+
+      expect(client).not_to have_received(:fetch)
+      expect(result).to include(skipped: 2, errors: [])
+    end
+
     it 'defaults to 2 seconds' do
       expect(described_class::DEFAULT_THROTTLE).to eq(2.0)
     end
@@ -102,6 +114,11 @@ RSpec.describe Granblue::Downloaders::JpWikiDownloader do
       summon = Summon.without_aura_build { blank_title(:summon, name_jp: 'バステト', rarity: 3) }
       summon.update_columns(wiki_ja: 'バステト (SSR)')
       expect(described_class.resolve_title(summon)).to eq('召喚石/バステト (SSR)')
+    end
+
+    it 'leaves the rarity list pages bare' do
+      expect(described_class.resolve_title(build(:weapon, wiki_ja: '武器SSR'))).to eq('武器SSR')
+      expect(described_class.resolve_title(build(:summon, wiki_ja: '召喚石R'))).to eq('召喚石R')
     end
 
     it 'leaves a constructed character title bare' do
