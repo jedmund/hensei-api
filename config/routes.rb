@@ -21,6 +21,7 @@ Rails.application.routes.draw do
     get 'gacha/jobs/:token', to: 'gacha#job'
     post 'gacha/banners', to: 'gacha_banners#create'
     get 'gacha/banners/refetch', to: 'gacha_banners#refetch'
+    post 'gacha/banners/units', to: 'gacha_banners#unit'
     resources :parties, only: %i[index create update destroy]
     get 'users/me', to: 'users#me'
     get 'users/me/identities', to: 'user_identities#index'

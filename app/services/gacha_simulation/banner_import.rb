@@ -42,7 +42,7 @@ module GachaSimulation
       # A new character release: refresh the wiki's status list once the wiki has caught up.
       Sources::FetchWikiStatusListJob.after_release(banner.starts_at) if created
       { 'game_id' => banner.game_id, 'items' => banner.rates.where(tab: 1).count,
-        'unmatched' => Banner.unmatched(banner) }
+        'unmatched' => Banner.unmatched(banner), 'missing' => MissingUnits.call(banner) }
     end
 
     private
@@ -103,7 +103,9 @@ module GachaSimulation
         raise ValidationError, 'Invalid rate item' unless item.is_a?(Hash) && item['reward_id'].to_s.match?(/\A\d{10}\z/)
 
         { reward_id: item['reward_id'].to_s, rarity: rarity, category: category, percent: percent(item['drop_rate']),
-          rate_up: item['incidence'].to_s == '1', name: item['name'].to_s.first(200).presence }
+          rate_up: item['incidence'].to_s == '1', name: item['name'].to_s.first(200).presence,
+          character_name: item['character_name'].to_s.first(200).presence,
+          season: (item['season_message'].to_s.first(50).presence || 'unknown' if item['is_season'] == true) }
       end
     end
 
