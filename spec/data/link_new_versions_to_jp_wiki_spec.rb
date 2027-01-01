@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
-require Rails.root.join('db/data/20270101170001_link_holiday_versions_to_jp_wiki')
+require Rails.root.join('db/data/20270101170001_link_new_versions_to_jp_wiki')
 
-RSpec.describe LinkHolidayVersionsToJpWiki do
+RSpec.describe LinkNewVersionsToJpWiki do
   def character(granblue_id, wiki_ja)
     Character.without_skill_build do
       record = Character.find_by(granblue_id: granblue_id) || create(:character, granblue_id: granblue_id)
@@ -23,6 +23,14 @@ RSpec.describe LinkHolidayVersionsToJpWiki do
 
     expect(veight.reload.wiki_ja).to eq('ヴァイト (SSR)クリスマスバージョン')
     expect(nehan.reload.wiki_ja).to eq('ネハン (SSR)クリスマスバージョン')
+  end
+
+  it 'adds the version suffix to a title that has no page' do
+    makara = character('3040694000', 'マカラ (SSR)')
+
+    run
+
+    expect(makara.reload.wiki_ja).to eq('マカラ (SSR)ニューイヤーバージョン')
   end
 
   it 'keeps a title someone has set since' do
