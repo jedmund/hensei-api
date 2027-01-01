@@ -9,6 +9,13 @@ RSpec.describe Granblue::Parsers::CharacterSkills::FieldParser do
       expect(described_class.display_description(raw)).to eq('Gain a Multistrike effect / Veil.')
     end
 
+    it 'drops File embeds whatever the order of their options' do
+      raw = "[[File:Ability_m_1.png|25px|link=]] Hexcat's Fellwind:\nGain it.\n" \
+            "[[File:Ability_m_2.png|link=|25px]] Hexcat's Echoing Fellwind:\nAll allies gain it."
+      expect(described_class.display_description(raw))
+        .to eq("Hexcat's Fellwind:\nGain it.\nHexcat's Echoing Fellwind:\nAll allies gain it.")
+    end
+
     it 'returns nil for blank input' do
       expect(described_class.display_description('')).to be_nil
     end

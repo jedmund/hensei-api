@@ -31,7 +31,7 @@ module Granblue
           return if page.nil?
 
           jp = JpWikiSkillParser.new(page).parse
-          ability_groups = group_jp_abilities(jp[:abilities])
+          ability_groups = attach_trailing_variants(group_jp_abilities(jp[:abilities]), slots)
 
           slots.each do |slot|
             case slot[:attrs][:kind]
@@ -96,6 +96,21 @@ module Granblue
               groups.last << entry
             end
           end
+        end
+
+        # Some pages list every base ability first and their transforms after
+        # (Himiko Toga, Osiris), each transform row with its own 使用間隔, so they read as
+        # extra slots. When the extra groups match the slots that have state variants one
+        # to one, each joins its slot's group in order.
+        def attach_trailing_variants(groups, slots)
+          abilities = slots.select { |slot| slot[:attrs][:kind] == 'ability' }.sort_by { |slot| slot[:attrs][:position] }
+          extra = groups.drop(abilities.size)
+          varied = abilities.select { |slot| slot[:versions].any? { |v| STATE_VARIANT_ROLES.include?(v[:attrs][:variant_role]) } }
+          return groups if extra.empty? || extra.size != varied.size || varied.any? { |slot| slot[:attrs][:position] > groups.size }
+
+          bases = groups.first(abilities.size).map(&:dup)
+          varied.zip(extra) { |slot, group| bases[slot[:attrs][:position] - 1].concat(group) }
+          bases
         end
 
         def localize_slot(slot, group)

@@ -63,6 +63,23 @@ RSpec.describe Granblue::Downloaders::JpWikiDownloader do
       expect(character.reload.wiki_raw_jp_fetched_at).to be_present
     end
 
+    it "refuses another character's page and keeps what is stored" do
+      allow(client).to receive(:fetch).and_return('<div id="body"><img src="3040036000_01.jpg"></div>')
+
+      expect { described_class.new(character, client: client).download }
+        .to raise_error(Granblue::WikiError, /belongs to another character \(3040036000\)/)
+      expect(character.reload.wiki_raw_jp).to be_nil
+    end
+
+    it "stores a page that carries the character's own id among others" do
+      own = %(<div id="body"><img src="3040036000_01.jpg"><img src="#{character.granblue_id}_01.jpg"></div>)
+      allow(client).to receive(:fetch).and_return(own)
+
+      described_class.new(character, client: client).download
+
+      expect(character.reload.wiki_raw_jp).to eq(own)
+    end
+
     it 'returns the trimmed page from a fetch, so it compares equal to what is stored' do
       described_class.new(character, client: client).download(force: true)
 
