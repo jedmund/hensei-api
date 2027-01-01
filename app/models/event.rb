@@ -71,6 +71,7 @@ class Event < ApplicationRecord
   # Kamigame path under /グラブル/ (without .html), folder included: most events
   # are under イベント/, Exo Crucible under 神滅戦/
   normalizes :wiki_en, with: ->(title) { Granblue::WikiTitle.normalize(title) }
+  normalizes :kamigame, with: ->(path) { Granblue::KamigamePath.normalize(path) }
   validates :wiki_en, :kamigame, length: { maximum: 255 }
   validates :gamewith, format: { with: /\A\d+\z/, message: 'must be a GameWith article number' }, allow_blank: true
   validates :name_jp, length: { maximum: 255 }

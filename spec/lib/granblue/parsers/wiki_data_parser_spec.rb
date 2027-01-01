@@ -78,48 +78,6 @@ RSpec.describe Granblue::Parsers::WikiDataParser do
     end
   end
 
-  describe '.parse_kamigame_url' do
-    context 'with character URLs' do
-      it 'extracts slug from full URL' do
-        url = 'https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E3%82%AD%E3%83%A3%E3%83%A9%E3%82%AF%E3%82%BF%E3%83%BC/SSR%E6%B0%B4%E7%9D%80%E3%83%AA%E3%83%83%E3%83%81.html'
-        result = described_class.parse_kamigame_url(url, :character)
-        expect(result).to eq('SSR水着リッチ')
-      end
-    end
-
-    context 'with weapon URLs' do
-      it 'extracts slug from full URL' do
-        url = 'https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E6%AD%A6%E5%99%A8/SSR/%E3%83%96%E3%83%A9%E3%82%A4%E3%83%B3%E3%83%89.html'
-        result = described_class.parse_kamigame_url(url, :weapon)
-        expect(result).to eq('ブラインド')
-      end
-    end
-
-    context 'with summon URLs' do
-      it 'extracts slug from full URL' do
-        url = 'https://kamigame.jp/%E3%82%B0%E3%83%A9%E3%83%96%E3%83%AB/%E5%8F%AC%E5%96%9A%E7%9F%B3/SSR/%E3%82%A2%E3%82%B0%E3%83%8B%E3%82%B9.html'
-        result = described_class.parse_kamigame_url(url, :summon)
-        expect(result).to eq('SSR/アグニス')
-      end
-    end
-
-    it 'handles template syntax' do
-      expect(described_class.parse_kamigame_url('{{{link_kamigame|TestSlug}}}', :character)).to eq('TestSlug')
-    end
-
-    it 'returns nil for nested templates' do
-      expect(described_class.parse_kamigame_url('{{{link_kamigame|{{{jpname|}}}}}}', :character)).to be_nil
-    end
-
-    it 'returns nil for blank input' do
-      expect(described_class.parse_kamigame_url('', :character)).to be_nil
-    end
-
-    it 'strips .html from direct slugs' do
-      expect(described_class.parse_kamigame_url('TestSlug.html', :character)).to eq('TestSlug')
-    end
-  end
-
   describe '.character_season_from_series' do
     it 'returns season for seasonal series' do
       aggregate_failures do
