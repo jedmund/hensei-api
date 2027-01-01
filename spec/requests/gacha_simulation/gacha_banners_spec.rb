@@ -43,6 +43,41 @@ RSpec.describe 'Gacha banner rates', type: :request do
     end
   end
 
+  describe 'POST /gacha/banners/units' do
+    let(:unit) { { kind: 'weapon', data: journal_weapon(id: '1040000001') } }
+
+    before { GachaSimulation::BannerImport.call(gacha_banner_payload) }
+
+    it 'adds a unit on the banner once, and answers the next upload without it' do
+      post '/api/v1/gacha/banners/units', params: unit.to_json, headers: headers
+      expect(response).to have_http_status(:created)
+      expect(response.parsed_body).to eq('id' => '1040000001', 'name' => 'Ragnarok', 'status' => 'created')
+      post '/api/v1/gacha/banners/units', params: unit.to_json, headers: headers
+      expect(response).to have_http_status(:ok)
+      expect(response.parsed_body['status']).to eq('exists')
+
+      post '/api/v1/gacha/banners', params: gacha_banner_payload.to_json, headers: headers
+      expect(response.parsed_body['missing']['weapons']).not_to include('1040000001')
+    end
+
+    it 'needs the fetcher token' do
+      post '/api/v1/gacha/banners/units', params: unit.to_json, headers: headers.merge('Authorization' => 'Bearer nope')
+      expect(response).to have_http_status(:unauthorized)
+      post '/api/v1/gacha/banners/units', params: unit.to_json, headers: headers.except('Authorization')
+      expect(response).to have_http_status(:unauthorized)
+      expect(Weapon.exists?(granblue_id: '1040000001')).to be(false)
+    end
+
+    it 'rejects malformed bodies' do
+      post '/api/v1/gacha/banners/units', params: 'not json', headers: headers
+      expect(response).to have_http_status(:bad_request)
+      ['[]', '{}', { kind: 'weapon', data: { id: '1' } }.to_json].each do |body|
+        post '/api/v1/gacha/banners/units', params: body, headers: headers
+        expect(response).to have_http_status(:unprocessable_content)
+      end
+    end
+  end
+
   describe 'GET /gacha/banners/refetch', :refresh_redis do
     it "tells the fetcher about a curator's request until the next banner import" do
       get '/api/v1/gacha/banners/refetch', headers: headers

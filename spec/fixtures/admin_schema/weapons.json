@@ -107,6 +107,12 @@
       "facet": false,
       "list": false,
       "range": false
+    },
+    "provisional": {
+      "type": "boolean",
+      "facet": false,
+      "list": false,
+      "range": false
     }
   },
   "flags": [
@@ -230,6 +236,7 @@
     "wiki_raw": "scalar",
     "gamewith": "scalar",
     "kamigame": "scalar",
+    "provisional": "scalar",
     "recruits": "scalar",
     "forged_from": "scalar",
     "forge_chain_id": "scalar",

@@ -159,6 +159,16 @@ RSpec.describe 'Admin summons collection', type: :request do
       expect(names).to eq(['Bravo Stone'])
     end
 
+    it 'filters to units awaiting an editor' do
+      create(:summon, name_en: 'Waiting unit', provisional: true)
+      create(:summon, name_en: 'Waiting no more')
+
+      fetch(q: 'waiting', filter: { provisional: 'true' })
+      expect(names).to eq(['Waiting unit'])
+      fetch(q: 'waiting', filter: { provisional: 'false' })
+      expect(names).to eq(['Waiting no more'])
+    end
+
     it 'combines filters with q' do
       fetch(q: 'stone', filter: { rarity: '3', missing_name_jp: 'false', series: 'providence' }, sort: 'name_en')
       expect(names).to eq(['Alpha Stone', 'Delta Stone'])

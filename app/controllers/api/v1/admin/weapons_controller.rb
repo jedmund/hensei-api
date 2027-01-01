@@ -61,6 +61,8 @@ module Api
           filter :transcendence, type: :boolean
           filter :extra, type: :boolean
           filter :limit, type: :boolean
+          # Added from the game by the gacha import, not yet checked by an editor
+          filter :provisional, type: :boolean
 
           flag :missing_name_jp, "weapons.name_jp IS NULL OR weapons.name_jp = ''"
           flag :no_skills, "NOT #{SKILL_EXISTS}"

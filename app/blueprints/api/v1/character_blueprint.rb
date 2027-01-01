@@ -100,6 +100,8 @@ module Api
         include_view :stats
         include_view :rates
         include_view :dates
+        # Added from the game when a banner started, and not checked by an editor yet
+        field :provisional
         # When the stored wikitext was fetched (EN gbf.wiki / JP gbf-wiki.com). Read from
         # `sources` (a query per character), so only when the character itself is rendered
         # (source_dates: true), not for each character nested in a party or collection.

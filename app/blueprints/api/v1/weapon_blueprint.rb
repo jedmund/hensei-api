@@ -174,6 +174,8 @@ module Api
       view :full do
         include_view :stats
         include_view :grid
+        # Added from the game when a banner started, and not checked by an editor yet
+        field :provisional
         # When the stored wikitext was fetched (EN gbf.wiki / JP gbf-wiki.com). Read from
         # `sources` (a query per weapon), so only when the weapon itself is rendered
         # (source_dates: true), not for each weapon nested in a party or collection.

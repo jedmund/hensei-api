@@ -175,6 +175,16 @@ class GameDataImport
   def payload_series
     series_id = Granblue::GamePayload.series_id(@body)
     slug = series_id && @config.series_slugs[series_id.to_i]
-    slug && @config.series_model.find_by(slug: slug)
+    return @config.series_model.find_by(slug: slug) if slug
+
+    summon_series_by_name if @kind == :summon
+  end
+
+  # A summon's page names its series ("[Providence Series]") without an id
+  def summon_series_by_name
+    name = @body['series_name'].to_s.delete('[]').strip
+    return if name.empty?
+
+    SummonSeries.find_by(name_en: name) || SummonSeries.find_by(name_jp: name)
   end
 end

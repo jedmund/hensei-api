@@ -13,6 +13,11 @@
 # (run with --force once the problem is fixed). After the banner ends, each
 # run checks the game until the next banner is listed.
 #
+# When the banner has units the catalogue doesn't, the API answers the upload with
+# their ids. The script then opens each one's Journal page, at most
+# MAX_JOURNAL_PAGES of them and a few seconds apart, and sends it to the API
+# (POST <GACHA_RATES_URL>/units), which adds a provisional entry.
+#
 # It signs in as a spare game account with that account's cookies. To seed
 # them, sign the account in to the game in a browser, copy the Cookie request
 # header of any game.granbluefantasy.jp request from the Network panel, and run:
@@ -34,7 +39,10 @@
 # Database; it then checks the game once, as with --force.
 #
 # Options: --force checks the game and uploads even if the banner hasn't ended
-# or changed; --dry-run prints the payload instead of uploading it.
+# or changed; --dry-run prints the payload instead of uploading it; --inspect
+# IDS opens the Journal pages of those comma-separated ids and prints what the
+# game says about each, with one rate-up as the game lists it. It sends nothing
+# to the API and doesn't touch the saved state.
 
 require 'date'
 require 'json'
@@ -45,6 +53,16 @@ require 'uri'
 class GachaRatesFetcher
   class SignedOut < StandardError; end
 
+  # The game answered with an error status
+  class RequestFailed < StandardError
+    attr_reader :body
+
+    def initialize(message, body)
+      super(message)
+      @body = body
+    end
+  end
+
   GAME = URI('https://game.granbluefantasy.jp/')
   # "2026/10/9 19:00" in Japanese
   JAPANESE_TIME = %r{\A(?<year>\d{4})/(?<month>\d{1,2})/(?<day>\d{1,2}) (?<hour>\d{1,2}):(?<minute>\d{2})\z}
@@ -53,6 +71,19 @@ class GachaRatesFetcher
   ENGLISH_CLOCK = /(?<hour>\d{1,2})(?::(?<minute>\d{2}))? (?:(?<half>[ap])\.m\.|(?<word>noon|midnight))/
   ENGLISH_TIME = /\A#{ENGLISH_CLOCK.source}, (?<month>[A-Z][a-z]+)\.? (?<day>\d{1,2}), (?<year>\d{4}) \(JST\)\z/
   UNREADABLE_END_WAIT = 24 * 60 * 60
+  # The Journal's page and id parameter for each kind of unit
+  JOURNAL = { 'weapon' => %w[weapon weapon_id], 'summon' => %w[summon summon_id],
+              'character' => %w[npc character_id] }.freeze
+  # An id's first digit
+  KINDS = { '1' => 'weapon', '2' => 'summon', '3' => 'character' }.freeze
+  # What the API reads from a Journal page, as --inspect prints it
+  UNIT_FIELDS = %w[name rarity attribute kind specialty_weapon tribe tribe_2 series_id series_name max_level default_hp
+                   default_attack max_hp max_attack npc_id_list].freeze
+  MAX_JOURNAL_PAGES = 20
+  JOURNAL_DELAY = 2.5
+  CHARACTER_STEP = 1000
+  # Character ids have the odd gap, so one unused id doesn't end the search
+  CHARACTER_MISSES = 2
   USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) ' \
                'Chrome/141.0.0.0 Safari/537.36'
 
@@ -118,7 +149,7 @@ class GachaRatesFetcher
     result = upload(payload)
     save_state('game_id' => banner['id'], 'ends_at' => ends_at.iso8601)
     puts "Uploaded banner #{result['game_id']}: #{result['items']} items, #{result['unmatched']} not in the catalogue"
-    alert("Banner #{result['game_id']} has #{result['unmatched']} items missing from the catalogue") if result['unmatched'].to_i.positive?
+    add_units(version, result)
   rescue SignedOut => e
     fail_with("The spare account is signed out of the game (#{e.message}); seed its cookies again")
   rescue StandardError => e
@@ -127,7 +158,131 @@ class GachaRatesFetcher
     save_cookies if @cookies
   end
 
+  # Prints what the game's Journal says about each id, to check its answers by
+  # hand: a unit the account doesn't own, or an id that doesn't exist.
+  def inspect_units(ids)
+    abort 'Set GBF_UID to the spare account\'s user id' unless @uid.match?(/\A\d+\z/)
+    abort 'Give ten-digit ids, separated by commas' unless ids.any? && ids.all? { |id| id.match?(/\A[123]\d{9}\z/) }
+    abort "Give at most #{MAX_JOURNAL_PAGES} ids" if ids.size > MAX_JOURNAL_PAGES
+
+    @cookies = load_cookies
+    version = game_version
+    inspect_banner(version)
+    ids.each { |id| inspect_unit(version, id) }
+  rescue SignedOut => e
+    abort "The spare account is signed out of the game (#{e.message}); seed its cookies again"
+  ensure
+    save_cookies if @cookies
+  end
+
   private
+
+  def inspect_banner(version)
+    list = get_json('gacha/list', version)
+    puts "Gacha list: #{list.keys.join(', ')}"
+    banner = current_banner(version, list)
+    items = rates(version, banner['id'], '1')['appear'].flat_map { |group| group['item'] }
+    puts "Banner #{banner['id']}, a rate-up: #{JSON.generate(items.find { |item| item['incidence'].to_s == '1' } || items.first)}"
+  end
+
+  def inspect_unit(version, id)
+    status, body = journal_response(version, KINDS.fetch(id[0]), id)
+    data = parse_unit(body, id)
+    return puts("#{id}: not found. #{status}: #{body.to_s[0, 300]}") unless data
+
+    owned = id.start_with?('3') ? !data['user_npc_id'].to_s.empty? : data['num'].to_i.positive?
+    puts "#{id}: #{JSON.generate(data.slice(*UNIT_FIELDS).merge('owned' => owned))}"
+  end
+
+  # Adds the units the API said it's missing. The banner is already stored, so a
+  # failure here alerts and leaves the rest for a curator or the next banner.
+  def add_units(version, result)
+    missing = result['missing'] || {}
+    @journal_pages = 0
+    @added = []
+    @problems = []
+    { 'weapon' => 'weapons', 'summon' => 'summons' }.each do |kind, key|
+      Array(missing[key]).each { |id| add_unit(version, kind, id) }
+    end
+    Array(missing['characters']).each { |walk| add_characters(version, walk) }
+  rescue StandardError => e
+    (@problems ||= []) << "stopped early: #{e.class}: #{e.message}"
+  ensure
+    report_units(result)
+  end
+
+  # Opens one unit's page and sends it. Returns the API's status for it, or nil
+  # when the game has no page for the id or there are no pages left to open.
+  def add_unit(version, kind, id)
+    data = journal(version, kind, id)
+    unless data
+      @problems << "no Journal page for #{kind} #{id}" unless kind == 'character'
+      return
+    end
+
+    unit = upload_unit(kind, data)
+    @added << "#{unit['name']} (#{id})" if unit['status'] == 'created'
+    unit['status']
+  end
+
+  # Walks up the character ids until each weapon waiting for one has it
+  def add_characters(version, walk)
+    id = walk['next_id'].to_i
+    linked = 0
+    misses = 0
+    while linked < walk['count'].to_i && misses < CHARACTER_MISSES && @journal_pages < MAX_JOURNAL_PAGES
+      status = add_unit(version, 'character', id.to_s)
+      misses = status ? 0 : misses + 1
+      linked += 1 if %w[created linked].include?(status)
+      id += CHARACTER_STEP
+    end
+    @problems << "#{walk['count'].to_i - linked} weapons have no character yet" if linked < walk['count'].to_i
+  end
+
+  def report_units(result)
+    weapons_and_summons = @added.to_a.count { |unit| unit.match?(/\([12]\d{9}\)\z/) }
+    left = result['unmatched'].to_i - weapons_and_summons
+    lines = []
+    lines << "added #{@added.join(', ')}; check them in the Database" if @added&.any?
+    lines << "#{left} items missing from the catalogue" if left.positive?
+    lines.concat(@problems.to_a)
+    return if lines.empty?
+
+    message = "Banner #{result['game_id']}: #{lines.join('; ')}"
+    puts message
+    alert(message)
+  end
+
+  # A unit's Journal page, or nil when the game doesn't have it
+  def journal(version, kind, id)
+    return if @journal_pages >= MAX_JOURNAL_PAGES
+
+    @journal_pages += 1
+    parse_unit(journal_response(version, kind, id).last, id)
+  end
+
+  # [status, body] of a Journal page. The game takes the id in the request's body.
+  def journal_response(version, kind, id)
+    sleep(JOURNAL_DELAY)
+    page, parameter = JOURNAL.fetch(kind)
+    body = { 'special_token' => nil, 'user_id' => @uid, 'kind_name' => '0', 'attribute' => '0', 'event_id' => nil,
+             'story_id' => nil, parameter => id }
+    body['style'] = 1 if kind == 'character'
+    ['ok', post(game_uri("archive/#{page}_detail"), JSON.generate(body), headers: json_headers(version))]
+  rescue RequestFailed => e
+    [e.message, e.body]
+  end
+
+  # Only a page about this very id counts; anything else is an id the game lacks
+  def parse_unit(body, id)
+    data = JSON.parse(body.to_s)
+    return unless data.is_a?(Hash)
+    raise SignedOut, 'the Journal asked to sign in' if data['auth_status'] == 'require_auth'
+
+    data if data['id'].to_s == id
+  rescue JSON::ParserError
+    nil
+  end
 
   # The game rejects requests without its current version, which changes at
   # maintenance; its home page carries it
@@ -140,8 +295,7 @@ class GachaRatesFetcher
   end
 
   # The 10-part legend banner, or the first one listed
-  def current_banner(version)
-    list = get_json('gacha/list', version)
+  def current_banner(version, list = get_json('gacha/list', version))
     lineup = list.dig('legend', 'lineup')
     raise 'No legend banners listed' unless lineup.is_a?(Array) && !lineup.empty?
 
@@ -191,20 +345,39 @@ class GachaRatesFetcher
   end
 
   def get_json(path, version)
-    now = (Time.now.to_f * 1000).to_i
-    uri = URI.join(GAME, "#{path}?_=#{now}&t=#{now}&uid=#{@uid}")
-    body = get(uri, headers: { 'X-Version' => version, 'X-Requested-With' => 'XMLHttpRequest',
-                               'Accept' => 'application/json, text/javascript, */*; q=0.01' })
-    JSON.parse(body)
+    JSON.parse(get(game_uri(path), headers: json_headers(version)))
   rescue JSON::ParserError
     raise SignedOut, "#{path} didn't return JSON"
   end
 
+  def game_uri(path)
+    now = (Time.now.to_f * 1000).to_i
+    URI.join(GAME, "#{path}?_=#{now}&t=#{now}&uid=#{@uid}")
+  end
+
+  def json_headers(version)
+    { 'X-Version' => version, 'X-Requested-With' => 'XMLHttpRequest',
+      'Accept' => 'application/json, text/javascript, */*; q=0.01' }
+  end
+
   def get(uri, headers: {}, html: false)
     request = Net::HTTP::Get.new(uri)
+    request['Accept'] = 'text/html' if html
+    game_request(request, headers)
+  end
+
+  def post(uri, body, headers: {})
+    request = Net::HTTP::Post.new(uri)
+    request['Content-Type'] = 'application/json'
+    request['Origin'] = GAME.to_s.chomp('/')
+    request.body = body
+    game_request(request, headers)
+  end
+
+  def game_request(request, headers)
+    uri = request.uri
     request['User-Agent'] = USER_AGENT
     request['Referer'] = GAME.to_s
-    request['Accept'] = 'text/html' if html
     request['Cookie'] = @cookies.map { |name, value| "#{name}=#{value}" }.join('; ')
     headers.each { |name, value| request[name] = value }
     response = Net::HTTP.start(uri.host, uri.port, use_ssl: true, open_timeout: 15, read_timeout: 30) do |http|
@@ -212,9 +385,11 @@ class GachaRatesFetcher
     end
     keep_cookies(response)
     raise SignedOut, "#{uri.path} redirected to #{response['Location']}" if response.is_a?(Net::HTTPRedirection)
-    raise "#{uri.path} returned #{response.code}" unless response.is_a?(Net::HTTPSuccess)
 
-    response.body.to_s.dup.force_encoding('UTF-8')
+    body = response.body.to_s.dup.force_encoding('UTF-8')
+    raise RequestFailed.new("#{uri.path} returned #{response.code}", body) unless response.is_a?(Net::HTTPSuccess)
+
+    body
   end
 
   # Keeps cookies the game sets, and drops ones it expires
@@ -239,7 +414,19 @@ class GachaRatesFetcher
   end
 
   def upload(payload)
-    request = Net::HTTP::Post.new(URI(@api))
+    post_to_api(@api, payload)
+  end
+
+  # A unit the API refuses is reported, and doesn't stop the others
+  def upload_unit(kind, data)
+    post_to_api("#{@api.chomp('/')}/units", { 'kind' => kind, 'data' => data })
+  rescue StandardError => e
+    @problems << "#{kind} #{data['id']} wasn't added (#{e.message})"
+    { 'status' => 'failed' }
+  end
+
+  def post_to_api(url, payload)
+    request = Net::HTTP::Post.new(URI(url))
     request['Content-Type'] = 'application/json'
     request.body = JSON.generate(payload)
     api(request)
@@ -311,5 +498,8 @@ end
 
 if $PROGRAM_NAME == __FILE__
   fetcher = GachaRatesFetcher.new(force: ARGV.include?('--force'), dry_run: ARGV.include?('--dry-run'))
-  ARGV.include?('--import-cookies') ? fetcher.import_cookies($stdin.read) : fetcher.run
+  if ARGV.include?('--import-cookies') then fetcher.import_cookies($stdin.read)
+  elsif (at = ARGV.index('--inspect')) then fetcher.inspect_units(ARGV[at + 1].to_s.split(','))
+  else fetcher.run
+  end
 end
