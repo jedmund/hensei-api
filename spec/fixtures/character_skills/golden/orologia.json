@@ -154,7 +154,96 @@
           "flags": [
             "targets_all"
           ],
-          "effects": []
+          "effects": [
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Mysticus Candor",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                5,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Veil",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                "indefinite"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Mysticus Candor",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                null
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Causal Intervention",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                null
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            }
+          ]
         }
       ]
     },
@@ -269,6 +358,28 @@
             "mimicable"
           ],
           "effects": [
+            {
+              "type": "inflict_status",
+              "category": "debuff",
+              "target": "one_foe",
+              "status": "ATK Lowered (Stackable)",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": "1428",
+              "amount": "10%",
+              "amount_max": "40%",
+              "duration": [
+                180,
+                "seconds"
+              ],
+              "accuracy": "100%",
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
             {
               "type": "dispel",
               "category": null,
@@ -845,7 +956,7 @@
         {
           "name_en": "Wedge of Time and Causality",
           "name_jp": null,
-          "description_en": "Upon using buff skills: Causal Intervention rises by 1 (Max: 4).\n(Gain effects in order based on Causal Intervention:\n1: 30% boost to .\n2: Guaranteed triple attacks.\n3: 20% Bonus Dark DMG effect upon triple attacks.\n4: 20% boost to dodge rate.)",
+          "description_en": "Upon using buff skills: Causal Intervention rises by 1 (Max: 4).\n(Gain effects in order based on Causal Intervention:\n1: 30% boost to ATK.\n2: Guaranteed triple attacks.\n3: 20% Bonus Dark DMG effect upon triple attacks.\n4: 20% boost to dodge rate.)",
           "description_jp": null,
           "variant_role": "base",
           "ordinal": 1,
@@ -924,7 +1035,7 @@
         {
           "name_en": "Cras Es Noster",
           "name_jp": null,
-          "description_en": "When Causal Intervention reaches 4:\nEnd cooldown for .\nWhen Causal Intervention is 4:\nactivates every 5 turns.",
+          "description_en": "When Causal Intervention reaches 4:\nEnd cooldown for Causa Temporis.\nWhen Causal Intervention is 4:\nCausa Temporis activates every 5 turns.",
           "description_jp": null,
           "variant_role": "base",
           "ordinal": 1,
@@ -1005,7 +1116,7 @@
         {
           "name_en": "Living Our Best Lives, Together",
           "name_jp": null,
-          "description_en": "20% hit to max HP and 20% hit to debuff resistance.\nUpon MC's normal attacks while Mysticus Candor is in effect:\nActivate .\nWhen an ally is below 25% HP at end of turn:\nSet Dark allies' HP to full and remove all debuffs.\nAll Dark allies gain DEF Boosted (Can't be removed).\n(Consumes Living Our Best Lives, Together.)",
+          "description_en": "20% hit to max HP and 20% hit to debuff resistance.\nUpon MC's normal attacks while Mysticus Candor is in effect:\nActivate Nunc Distorqueo.\nWhen an ally is below 25% HP at end of turn:\nSet Dark allies' HP to full and remove all debuffs.\nAll Dark allies gain DEF Boosted (Can't be removed).\n(Consumes Living Our Best Lives, Together.)",
           "description_jp": null,
           "variant_role": "base",
           "ordinal": 1,

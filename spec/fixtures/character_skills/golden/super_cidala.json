@@ -326,7 +326,7 @@
         {
           "name_en": "Divine Tiger United",
           "name_jp": "寅神合体",
-          "description_en": "+10 boost to hostility, 35% hit to charge bar gain, guaranteed triple attacks, and normal attack damage by 15%.",
+          "description_en": "+10 boost to hostility, 35% hit to charge bar gain, guaranteed triple attacks, and amplify normal attack damage by 15%.",
           "description_jp": "敵のターゲットにされやすく奥義ゲージが溜まりにくいが必ずトリプルアタック/通常攻撃の与ダメージUP",
           "variant_role": "base",
           "ordinal": 1,

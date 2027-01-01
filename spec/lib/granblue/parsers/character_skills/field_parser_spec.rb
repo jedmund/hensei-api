@@ -65,5 +65,22 @@ RSpec.describe Granblue::Parsers::CharacterSkills::FieldParser do
       result = described_class.parse_info_des('{{InfoDes|num=1|des=Base effect.|des1=Enhanced effect.|level1=95}}')
       expect(result[:descriptions]).to eq(['Base effect.', 'Enhanced effect.'])
     end
+
+    it "stops at the template's own closing braces when a reference or text follows" do
+      value = '{{InfoDes|num=0|des=Gain {{status|Armored|t=1T}}.}}<ref name="GameWith" />'
+      expect(described_class.parse_info_des(value)[:descriptions]).to eq(['Gain {{status|Armored|t=1T}}.'])
+
+      value = '{{InfoDes|num=0|des=Inflict {{status|Delay}}}}.<br />Also remove 1 buff.'
+      expect(described_class.parse_info_des(value)[:descriptions]).to eq(["Inflict {{status|Delay}}.\nAlso remove 1 buff."])
+    end
+
+    it 'keeps what there is of a template that is never closed' do
+      expect(described_class.parse_info_des('{{InfoDes|num=0|des=Gain {{status|Armored}}.')[:descriptions])
+        .to eq(['Gain {{status|Armored}}.'])
+    end
+
+    it 'ignores a level typed into a description field' do
+      expect(described_class.parse_info_des('{{InfoDes|num=0|des=Base.|des1=level1=55}}')[:descriptions]).to eq(['Base.', nil])
+    end
   end
 end

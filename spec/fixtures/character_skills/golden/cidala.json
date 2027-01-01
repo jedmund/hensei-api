@@ -576,7 +576,7 @@
         {
           "name_en": "Her Royal Tigerness",
           "name_jp": "威風寅寅(いふういんいん)(最終上限解放で習得)",
-          "description_en": "550% Earth damage to a foe.\nGain Twin Tiger Fury. (Next use of either linked skill activates both.)\nEnd cooldowns for linked skills.\n1-turn cut to 's cooldown.\n(Deal 100% Bonus Earth damage based on foe's Tiger Tape+ lvl [Damage cap: ~63,000 per hit / Max: 5 hits].)",
+          "description_en": "550% Earth damage to a foe.\nGain Twin Tiger Fury. (Next use of either linked skill activates both.)\nEnd cooldowns for linked skills.\n1-turn cut to Twin Tiger Feng Shui's cooldown.\n(Deal 100% Bonus Earth damage based on foe's Tiger Tape+ lvl [Damage cap: ~63,000 per hit / Max: 5 hits].)",
           "description_jp": "土属性ダメージ(特大)/次のリンクアビリティが両方発動/即時使用可能/双虎風水の再使用間隔を1ターン短縮◆対象の虎帯Lvに応じて追加ダメージ(最大5回)",
           "variant_role": "uncap_upgrade",
           "ordinal": 2,
@@ -677,7 +677,7 @@
         {
           "name_en": "Queen of Tigers",
           "name_jp": "寅神宮の主",
-          "description_en": "+20 boost to hostility, 20% hit to debuff resistance, 30% boost to , and guaranteed double attacks.\nRaise foe's Tiger Tape lvl by 1 upon triple attacks (Max: 5).\n(Based on Tiger Tape lvl: Hit to foe's ATK and DEF.)",
+          "description_en": "+20 boost to hostility, 20% hit to debuff resistance, 30% boost to ATK, and guaranteed double attacks.\nRaise foe's Tiger Tape lvl by 1 upon triple attacks (Max: 5).\n(Based on Tiger Tape lvl: Hit to foe's ATK and DEF.)",
           "description_jp": "敵対心が高く弱体耐性が低いが攻撃UP/必ず連続攻撃/トリプルアタック発動時(+で/奥義発動時)に敵の虎帯Lvが1上昇(最大5)◆敵が虎帯Lvに応じて攻撃DOWN/防御DOWN(+で/被ダメージ上昇)",
           "variant_role": "base",
           "ordinal": 1,

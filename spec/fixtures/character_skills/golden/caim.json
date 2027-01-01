@@ -326,7 +326,206 @@
           "flags": [
             "targets_all"
           ],
-          "effects": []
+          "effects": [
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "ATK Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "30%",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": "summon",
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "DEF Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "30%",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": "summon",
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "TA Up",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "20%",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": "summon",
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Revitalize",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "500 HP or 10% charge bar",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": "summon",
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Shield",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "2000",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "DMG Cap Boosted",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "10%",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": "summon",
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Uplift",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "15%",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Hype",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": "1-4 stacks",
+              "amount_max": null,
+              "duration": [
+                3,
+                "turns"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            },
+            {
+              "type": "grant_status",
+              "category": "buff",
+              "target": "all_allies",
+              "status": "Veil",
+              "status_variant": [
+                null,
+                null
+              ],
+              "game_status_id": null,
+              "amount": null,
+              "amount_max": null,
+              "duration": [
+                null,
+                "indefinite"
+              ],
+              "accuracy": null,
+              "stacking_frame": null,
+              "damage_pct": null,
+              "hit_count": null,
+              "damage_cap": null
+            }
+          ]
         },
         {
           "name_en": "End of Joker",
@@ -923,7 +1122,7 @@
         {
           "name_en": "Secret Hands",
           "name_jp": "シークレットハンズ",
-          "description_en": "Skill effect changes based on the card selected.\n(Can only be used after activates.)",
+          "description_en": "Skill effect changes based on the card selected.\n(Can only be used after The Fool Upright activates.)",
           "description_jp": "選択した手札に応じてアビリティ内容が変化◆「愚者の正位置」発動後のみ使用可能",
           "variant_role": "base",
           "ordinal": 1,
@@ -1118,7 +1317,7 @@
         {
           "name_en": "Golden Dawn",
           "name_jp": "ゴールデンドーン",
-          "description_en": "450% Earth damage to a foe.\nCaim's third skill resets to .\nEnd cooldown for .",
+          "description_en": "450% Earth damage to a foe.\nCaim's third skill resets to Blank Face.\nEnd cooldown for Blank Face.",
           "description_jp": "土属性ダメージ(特大)/自分の3番目のアビリティがブランクフェイスに変化",
           "variant_role": "base",
           "ordinal": 1,
@@ -1168,7 +1367,7 @@
         {
           "name_en": "Golden Twilight",
           "name_jp": "ゴールデントワイライト(最終上限解放で習得)",
-          "description_en": "500% Earth damage to a foe (Damage cap: ~2,020,000).\nCaim's third skill resets to .\nEnd cooldown for .\nRandomly raise one of Spade, Heart, Diamond, or Club rank by 1 for all Earth allies.",
+          "description_en": "500% Earth damage to a foe (Damage cap: ~2,020,000).\nCaim's third skill resets to Blank Face.\nEnd cooldown for Blank Face.\nRandomly raise one of Spade, Heart, Diamond, or Club rank by 1 for all Earth allies.",
           "description_jp": "土属性ダメージ(特大)/自分の3番目のアビリティがブランクフェイスに変化/土属性キャラのスートランクいずれか1つが1上昇(最大4)",
           "variant_role": "uncap_upgrade",
           "ordinal": 2,
@@ -1383,7 +1582,7 @@
         {
           "name_en": "The Hanged Man Reversed",
           "name_jp": "刑死者の逆位置",
-          "description_en": "When Sub Ally:\nWhen all equipped weapons are different, 20% boost to Earth allies' , 50% boost to DEF, and 10% boost to damage cap.",
+          "description_en": "When Sub Ally:\nWhen all equipped weapons are different, 20% boost to Earth allies' ATK, 50% boost to DEF, and 10% boost to damage cap.",
           "description_jp": "★サブメンバー時装備している武器が全て異なる時、土属性キャラの攻撃UP/防御UP/ダメージ上限UP(+で/与ダメージ上昇)",
           "variant_role": "base",
           "ordinal": 1,
