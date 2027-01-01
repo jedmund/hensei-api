@@ -74,7 +74,7 @@ module Granblue
         def display_description(text)
           return if text.blank?
 
-          result = text.gsub(/\[\[(?:File|Image):[^\]]*\]\]/i, '')       # [[File:x.png|25px|link=]] embeds
+          result = text.gsub(/\[\[(?:File|Image):[^\]]*\]\]/i, '') # [[File:x.png|25px|link=]] embeds
                        .gsub(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/, '\\1') # [[Page|Text]] / [[Page]] -> Text/Page
           # Collapse {{status|Name|…}} / {{tt|Display|…}} to their first arg,
           # repeating so nested templates unwind innermost-first.
