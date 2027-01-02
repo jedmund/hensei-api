@@ -976,7 +976,7 @@
         },
         {
           "name_en": "Astro Destruction",
-          "name_jp": "アストロ・デストラクション(斧)(最終解放後に習得)",
+          "name_jp": "アストロ・デストラクション(斧)",
           "description_en": "500% Earth damage to a foe (Damage cap: ~2,020,000).\nGain Earth ATK Up.\nSwap to Sword form.",
           "description_jp": "土属性ダメージ(特大)/自分の土属性攻撃力UP(20%/1+3T)/フォームチェンジ(斧→剣)",
           "variant_role": "uncap_upgrade",
@@ -1048,7 +1048,7 @@
         },
         {
           "name_en": "Annihilation Nova",
-          "name_jp": "アニヒレイション・ノヴァ(剣)(最終解放後に習得)",
+          "name_jp": "アニヒレイション・ノヴァ(剣)",
           "description_en": "500% Earth damage to a foe (Damage cap: ~2,020,000).\n2-hit Bonus Plain damage (Damage cap: 999,999 per hit).\nSwap to Axe form.",
           "description_jp": "土属性ダメージ(特大)/無属性追加ダメージ(999,999×2)/フォームチェンジ(剣→斧)",
           "variant_role": "uncap_upgrade",
@@ -1098,7 +1098,7 @@
         },
         {
           "name_en": "Origin Breaker",
-          "name_jp": "オリジン・ブレイカー(斧)(限界超越後に習得)",
+          "name_jp": "オリジン・ブレイカー(斧)",
           "description_en": "550% Earth damage to a foe (Damage cap: ~2,300,000) and remove 1 buff.\nGain Earth ATK Up.\nSwap to Sword form.",
           "description_jp": "土属性ダメージ(特大)/強化効果を1つ無効化/自分の土属性攻撃力UP(20%/1+3T)/フォームチェンジ(斧→剣)",
           "variant_role": "transcendence_upgrade",
@@ -1192,7 +1192,7 @@
         },
         {
           "name_en": "Regression to Zero",
-          "name_jp": "ゼロ・リグレッション(剣)(限界超越後に習得)",
+          "name_jp": "ゼロ・リグレッション(剣)",
           "description_en": "550% Earth damage to a foe (Damage cap: ~2,300,000).\n3-hit Bonus Plain damage (Damage cap: 999,999 per hit).\nSwap to Axe form.",
           "description_jp": "土属性ダメージ(特大)/無属性追加ダメージ(999,999×3)/フォームチェンジ(剣→斧)",
           "variant_role": "transcendence_upgrade",
@@ -1242,9 +1242,9 @@
         },
         {
           "name_en": "Origin Breaker +",
-          "name_jp": null,
+          "name_jp": "オリジン・ブレイカー(斧)",
           "description_en": "1350% Earth damage to a foe (Damage cap: ~3,400,000) and remove 1 buff.\nGain Earth ATK Up.\nSwap to Sword form.",
-          "description_jp": null,
+          "description_jp": "土属性ダメージ(特大)/強化効果を1つ無効化/自分の土属性攻撃力UP(20%/1+3T)/フォームチェンジ(斧→剣)",
           "variant_role": "transcendence_upgrade",
           "ordinal": 7,
           "type_color": null,
@@ -1336,9 +1336,9 @@
         },
         {
           "name_en": "Regression to Zero +",
-          "name_jp": null,
+          "name_jp": "ゼロ・リグレッション(剣)",
           "description_en": "1350% Earth damage to a foe (Damage cap: ~3,400,000).\n3-hit Bonus Plain damage (Damage cap: 999,999 per hit)\nSwap to Axe form.",
-          "description_jp": null,
+          "description_jp": "土属性ダメージ(特大)/無属性追加ダメージ(999,999×3)/フォームチェンジ(剣→斧)",
           "variant_role": "transcendence_upgrade",
           "ordinal": 8,
           "type_color": null,

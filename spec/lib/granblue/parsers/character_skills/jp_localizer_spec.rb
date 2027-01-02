@@ -42,6 +42,43 @@ RSpec.describe Granblue::Parsers::CharacterSkills::JpLocalizer do
     expect(slots[0][:versions][0][:attrs][:name_jp]).to eq('既存')
   end
 
+  describe 'charge attacks' do
+    def names(versions, rows)
+      jp[:ougi] = rows.map { |name| { name_jp: name, effect_jp: "#{name}効果" } }
+      slot = { attrs: { kind: 'ougi', position: 1 },
+               versions: versions.map { |name| { attrs: { variant_role: 'base', name_en: name } } } }
+      described_class.new(character).apply([slot])
+      slot[:versions].map { |v| v[:attrs][:name_jp] }
+    end
+
+    it "gives an upgrade its base's row" do
+      expect(names(['Ars Magna', 'Ars Magna ++'], %w[アルス・マグナ])).to eq(%w[アルス・マグナ アルス・マグナ])
+    end
+
+    it "keeps the next charge attack's row off an upgrade" do
+      expect(names(['Ain Soph Aur', 'Ain Soph Aur ++', 'Paradise Lost'], %w[アイン・ソフ・オウル パラダイス・ロスト]))
+        .to eq(%w[アイン・ソフ・オウル アイン・ソフ・オウル パラダイス・ロスト])
+    end
+
+    it 'gives an upgrade its own row when the page has one, without the unlock note' do
+      expect(names(['All-Out Attack', 'All-Out Attack ++'], %w[総攻撃 総攻撃++(最終上限解放で習得)])).to eq(%w[総攻撃 総攻撃++])
+    end
+
+    it 'treats repeated names as one charge attack when the page has a row for each name' do
+      expect(names(['Crosscut', 'Crosscut', 'Moonlight Blossoms', 'Moonlight Blossoms'], %w[十文字スラッシュ 雪月桜花(最終上限解放で習得)]))
+        .to eq(%w[十文字スラッシュ 十文字スラッシュ 雪月桜花 雪月桜花])
+    end
+
+    it 'puts base charge attacks before the ones an uncap teaches' do
+      expect(names(%w[Starslayer Heavensbane Sunrise Godslayer],
+                   %w[星薙 暁天(最終上限解放で習得) 天終 神薙(最終上限解放で習得)])).to eq(%w[星薙 天終 暁天 神薙])
+    end
+
+    it "leaves a charge attack the page doesn't list blank" do
+      expect(names(%w[Lebensstrahl Lied], %w[レーベン・シュトラール])).to eq(['レーベン・シュトラール', nil])
+    end
+  end
+
   describe 'a page that lists the transforms after every base ability' do
     let(:jp) do
       names = %w[一 二 三 一改 三改]

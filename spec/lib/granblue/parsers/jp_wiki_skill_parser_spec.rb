@@ -118,6 +118,29 @@ RSpec.describe Granblue::Parsers::JpWikiSkillParser do
     end
   end
 
+  describe 'mislabeled sections' do
+    def parse_rows(*rows)
+      body = rows.map { |cells| "<tr>#{cells.map { |cell| cell.start_with?('<td') ? cell : "<td>#{cell}</td>" }.join}</tr>" }.join
+      html = "<div id=\"body\"><table class=\"style_table\">#{body}</table></div>"
+      described_class.new(build(:character, wiki_raw_jp: html)).parse
+    end
+
+    it "reads each stance's charge attacks under a header without a label (Yuisis)" do
+      result = parse_rows(['', '名称', '効果'],
+                          ['<td rowspan="2">奥義(星薙の型)</td>', '星薙', '効果1'], %w[暁天 効果2],
+                          ['<td rowspan="2">奥義(天終の型)</td>', '天終', '効果3'], %w[神薙 効果4])
+
+      expect(result[:ougi].pluck(:name_jp, :effect_jp)).to eq([%w[星薙 効果1], %w[暁天 効果2], %w[天終 効果3], %w[神薙 効果4]])
+    end
+
+    it 'reads an アビリティ table without 使用間隔 as support skills (Lancelot)' do
+      result = parse_rows(%w[アビリティ 名称 習得Lv 効果], %w[一騎当千 初期 回避率UP])
+
+      expect(result[:support].pluck(:name_jp)).to eq(%w[一騎当千])
+      expect(result[:abilities]).to be_empty
+    end
+  end
+
   it 'parses Wamdus and skips merged option sub-skills' do
     result = parse(:wamdus)
 
