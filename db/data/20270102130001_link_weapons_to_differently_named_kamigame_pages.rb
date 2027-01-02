@@ -51,7 +51,10 @@ class LinkWeaponsToDifferentlyNamedKamigamePages < ActiveRecord::Migration[8.1]
     '1040916000' => '武器/SSR/シンメトリア'
   }.freeze
 
-  LINKS = { **SPELLED_DIFFERENTLY, **REVENANT, **REVANS_MK2 }.freeze
+  # Demonspear of Prosperity Verboten (禁栄の禍槍), whose page only has an ID.
+  ID_ONLY = { '1040220800' => 'page/402294012343490915' }.freeze
+
+  LINKS = { **SPELLED_DIFFERENTLY, **REVENANT, **REVANS_MK2, **ID_ONLY }.freeze
 
   def up
     filled = LINKS.sum do |granblue_id, path|

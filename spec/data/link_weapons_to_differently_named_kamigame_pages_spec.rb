@@ -15,7 +15,7 @@ RSpec.describe LinkWeaponsToDifferentlyNamedKamigamePages do
   end
 
   it 'stores every link in the form the model keeps' do
-    expect(described_class::LINKS.size).to eq(35)
+    expect(described_class::LINKS.size).to eq(36)
     expect(described_class::LINKS.values).to all(satisfy { |path| Granblue::KamigamePath.normalize(path) == path })
   end
 end
