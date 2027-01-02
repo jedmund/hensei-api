@@ -6,17 +6,15 @@
 # AddFourthSkillJpNames did for fourth skills.
 #
 # Each name is from the character's GameWith article. Those marked * match kamigame's page;
-# kamigame doesn't list the others yet, and they were checked against the English name.
-# GameWith's half-width ･ is written ・, as gbf-wiki.com does.
-#
-# Estarriola's transcended charge attack (Vague Supernele) is left out: only GameWith has a
-# name for it, and it doesn't match the English one.
+# kamigame doesn't list the others yet. GameWith's half-width ･ is written ・, as
+# gbf-wiki.com does. Sturm's name and description are the game's own, from its detail screen.
 #
 # Existing entries are kept, and an entry for the same skill is never replaced. Rerunnable.
 # Nothing is queued here: the build picks the rows up through their fingerprints.
 class AddFinalUncapSkillJpNames < ActiveRecord::Migration[8.1]
   SOURCE = 'GameWith character article'
-  # granblue_id => { article:, skills: [[kind, position, ordinal (nil: every version), name]] }
+  STURM_DESCRIPTION = '火属性ダメージ(特大)/レックレスレイドが即時使用可能/強化アビリティの再使用間隔を2ターン短縮'
+  # granblue_id => { article:, skills: [[kind, position, ordinal (nil: every version), name, description (optional)]] }
   NAMES = {
     '3030065000' => { article: 21186, skills: [['ougi', 1, 2, 'インヒューマン・ランペイジ']] }, # Amira
     '3040024000' => { article: 21046, skills: [['ougi', 1, 2, 'エルーゾン・リート'], # Sophia *
@@ -24,10 +22,11 @@ class AddFinalUncapSkillJpNames < ActiveRecord::Migration[8.1]
                                                ['support', 3, nil, '巡礼の果て']] }, # *
     '3040085000' => { article: 30929, skills: [['ougi', 1, 2, 'ガイア・サヴマ']] }, # Nemone *
     '3040086000' => { article: 33150, skills: [['ougi', 1, 2, '双覇戴天竜槍']] }, # Forte *
-    '3040115000' => { article: 54097, skills: [['ougi', 1, 2, 'フロム・インフェルノ']] }, # Sturm
+    '3040115000' => { article: 54097, skills: [['ougi', 1, 2, 'フロム・インフェルノ', STURM_DESCRIPTION]] }, # Sturm
     '3040159000' => { article: 102101, skills: [['ougi', 1, 2, 'サンテブリッツ']] }, # Cucouroux *
     '3040160000' => { article: 144750, skills: [['ougi', 1, 3, 'ディケー・ミセリコルディア']] }, # Maria Theresa
     '3040161000' => { article: 144749, skills: [['ougi', 1, 3, 'クリムゾン・ダイヤモンド']] }, # Fraux
+    '3040163000' => { article: 144745, skills: [['ougi', 1, 3, 'アストラル・ヴァーグ']] }, # Estarriola
     '3040164000' => { article: 144748, skills: [['ougi', 1, 3, 'ゴールデンハレーション']] }, # Caim
     '3040166000' => { article: 144743, skills: [['support', 4, nil, '皇帝の正位置']] }, # Katzelia *
     '3040169000' => { article: 144747, skills: [['ougi', 1, 3, 'トーテンタンツ・カルヴァリア']] }, # Nier
@@ -63,10 +62,10 @@ class AddFinalUncapSkillJpNames < ActiveRecord::Migration[8.1]
   def merged(character, entry)
     current = character.jp_skill_text || { 'source' => "#{SOURCE} #{entry[:article]}", 'skills' => [] }
     taken = current['skills'].map { |skill| skill.values_at(*SKILL_KEY) }
-    added = entry[:skills].filter_map do |kind, position, ordinal, name|
+    added = entry[:skills].filter_map do |kind, position, ordinal, name, description|
       next if taken.include?([kind, position, ordinal])
 
-      { 'kind' => kind, 'position' => position, 'name_jp' => name }.merge(ordinal ? { 'ordinal' => ordinal } : {})
+      { 'kind' => kind, 'position' => position, 'ordinal' => ordinal, 'name_jp' => name, 'description_jp' => description }.compact
     end
     current.merge('skills' => current['skills'] + added)
   end
