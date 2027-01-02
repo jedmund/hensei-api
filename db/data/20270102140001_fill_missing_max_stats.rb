@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-# Weapons whose max HP and attack were saved as 0 because their gbf.wiki page didn't list them
-# yet. Only stats that are still 0 or empty are filled. Rerunnable.
-class FillMissingWeaponMaxStats < ActiveRecord::Migration[8.1]
+# Weapons and summons whose max HP and attack were saved as 0 because their gbf.wiki page didn't
+# list them yet. Only stats that are still 0 or empty are filled. Also swaps back Sole Intenso's
+# level 1 attack and level 100 HP. Rerunnable.
+class FillMissingMaxStats < ActiveRecord::Migration[8.1]
   # From gbf.wiki, checked against Kamigame and GameWith where they list the same level.
   # Oliver's are from Kamigame and GameWith.
   LISTED = {
@@ -31,7 +32,11 @@ class FillMissingWeaponMaxStats < ActiveRecord::Migration[8.1]
     # Unsigned Kaneshige
     '1040909300' => { max_hp: 181, max_atk: 2565 },
     # Onmyoji's Reito
-    '1040917300' => { max_hp: 199, max_hp_flb: 240, max_atk: 2714, max_atk_flb: 3285 }
+    '1040917300' => { max_hp: 199, max_hp_flb: 240, max_atk: 2714, max_atk_flb: 3285 },
+    # Sword of Resolve
+    '1040030100' => { max_hp: 222, max_atk: 2477 },
+    # Twelfth Cane of the Passel
+    '1040426600' => { max_hp: 284, max_atk: 2168 }
   }.freeze
 
   # No source lists level 100 for these, so it's worked out from levels 1 and 150:
@@ -39,10 +44,6 @@ class FillMissingWeaponMaxStats < ActiveRecord::Migration[8.1]
   CALCULATED = {
     # Armstrong Family Sword
     '1040029600' => { max_hp: 221, max_atk: 2482 },
-    # Sword of Resolve
-    '1040030100' => { max_hp: 222, max_atk: 2477 },
-    # Twelfth Cane of the Passel
-    '1040426600' => { max_hp: 284, max_atk: 2168 },
     # Flame Alchemy Gloves
     '1040621700' => { max_hp: 245, max_atk: 2364 },
     # Fifth Bottle of the Flight
@@ -51,13 +52,24 @@ class FillMissingWeaponMaxStats < ActiveRecord::Migration[8.1]
     '1040919000' => { max_hp: 190, max_atk: 2657 }
   }.freeze
 
-  STATS = { **LISTED, **CALCULATED }.freeze
+  # From gbf.wiki
+  SUMMONS = {
+    # Alphonse Elric
+    '2040455000' => { max_hp: 635, max_atk: 1147 },
+    # Alex Louis Armstrong
+    '2040456000' => { max_hp: 821, max_atk: 1997 }
+  }.freeze
+
+  SOLE_INTENSO = '1040619100'
+
+  WEAPONS = { **LISTED, **CALCULATED }.freeze
 
   def up
-    filled = STATS.sum do |granblue_id, stats|
-      stats.sum { |column, value| fill(granblue_id, column, value) }
-    end
-    say "#{filled} weapon stats filled"
+    weapons = WEAPONS.sum { |granblue_id, stats| fill(Weapon, granblue_id, stats) }
+    summons = SUMMONS.sum { |granblue_id, stats| fill(Summon, granblue_id, stats) }
+    swapped = Weapon.where(granblue_id: SOLE_INTENSO, max_hp: 421, min_atk: 235)
+                    .update_all(max_hp: 235, min_atk: 421, updated_at: Time.current)
+    say "#{weapons} weapon stats and #{summons} summon stats filled, #{swapped} weapon corrected"
   end
 
   def down
@@ -66,7 +78,9 @@ class FillMissingWeaponMaxStats < ActiveRecord::Migration[8.1]
 
   private
 
-  def fill(granblue_id, column, value)
-    Weapon.where(granblue_id: granblue_id, column => [nil, 0]).update_all(column => value, updated_at: Time.current)
+  def fill(model, granblue_id, stats)
+    stats.sum do |column, value|
+      model.where(granblue_id: granblue_id, column => [nil, 0]).update_all(column => value, updated_at: Time.current)
+    end
   end
 end
