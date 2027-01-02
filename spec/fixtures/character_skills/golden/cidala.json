@@ -575,7 +575,7 @@
         },
         {
           "name_en": "Her Royal Tigerness",
-          "name_jp": "威風寅寅(いふういんいん)(最終上限解放で習得)",
+          "name_jp": "威風寅寅(いふういんいん)",
           "description_en": "550% Earth damage to a foe.\nGain Twin Tiger Fury. (Next use of either linked skill activates both.)\nEnd cooldowns for linked skills.\n1-turn cut to Twin Tiger Feng Shui's cooldown.\n(Deal 100% Bonus Earth damage based on foe's Tiger Tape+ lvl [Damage cap: ~63,000 per hit / Max: 5 hits].)",
           "description_jp": "土属性ダメージ(特大)/次のリンクアビリティが両方発動/即時使用可能/双虎風水の再使用間隔を1ターン短縮◆対象の虎帯Lvに応じて追加ダメージ(最大5回)",
           "variant_role": "uncap_upgrade",

@@ -653,7 +653,7 @@
         },
         {
           "name_en": "Pandemousium",
-          "name_jp": "百子夜行(ひゃくしやこう)(最終上限解放で習得)",
+          "name_jp": "百子夜行(ひゃくしやこう)",
           "description_en": "550% Dark damage to a foe.\nGain Other Self 1.\nActivate second-slot skill.",
           "description_jp": "闇属性ダメージ(特大)/敵の全ての攻撃を回避(1回)/2番目のアビリティが発動",
           "variant_role": "uncap_upgrade",

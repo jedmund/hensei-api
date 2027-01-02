@@ -34,6 +34,8 @@ module Granblue
       SECTION_LABELS = { /サポート/ => :support, /アビリティ/ => :ability, /奥義/ => :ougi }.freeze
       # A newer page's title row is exactly the section's name.
       TITLE_ROW = /\A(?:奥義|アビリティ|サポート(?:アビリティ)?)\z/
+      # A stance's own charge attack label: 奥義(星薙の型).
+      STANCE_OUGI = /\A奥義[(（].+[)）]\z/
       NAME_COLUMN = '名称'
       # A newer page's ability columns, for a table with a title row but no header row.
       NEWER_ABILITY_COLUMNS = 5
@@ -89,6 +91,10 @@ module Granblue
           cells = raw.map { |cell| clean_cell(cell) }
           if section_row?(cells)
             carry = {}
+          elsif labeled_ougi?(raw, cells)
+            start_section(:ougi, nil)
+            carry = {}
+            add_entry(Row.new(cells: cells.drop(1)))
           elsif @section && cells.first.present?
             row = fill(raw, cells, carry)
             row.images = tr.css('img').filter_map { |img| img['alt'] }
@@ -103,6 +109,7 @@ module Granblue
           start_section(label, label == :ability ? NEWER_ABILITY_COLUMNS : nil, newer: true, positions: COLUMNS)
         elsif cells.include?(NAME_COLUMN)
           label = header_section(cells) || @titled
+          label = :support if mislabeled_support?(label, cells)
           newer = cells.exclude?(DURATION_COLUMN)
           # An older header without +Lv (Yuni) is read by its names too.
           by_name = newer || cells.exclude?('+Lv')
@@ -113,6 +120,18 @@ module Granblue
           return false
         end
         true
+      end
+
+      # A charge attack row led by its own 奥義(…の型) label, under a header without one: a
+      # character with two stances (Yuisis) has one label per stance.
+      def labeled_ougi?(raw, cells)
+        cells.size == 3 && raw.first['rowspan'] && cells.first.match?(STANCE_OUGI)
+      end
+
+      # A support table headed アビリティ (Lancelot): it has 習得Lv but no 使用間隔, which every
+      # ability table has.
+      def mislabeled_support?(label, cells)
+        label == :ability && cells.include?('習得Lv') && cells.exclude?('使用間隔')
       end
 
       def start_section(section, columns, newer: false, positions: COLUMNS)

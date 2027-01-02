@@ -16,6 +16,12 @@ module Granblue
         STATE_VARIANT_ROLES = %w[transform_alt form_alt option].freeze
         STYLE_HEADING = /\Aスタイルシフト「/
         SECTION_HEADINGS = %w[h2 h3].freeze
+        # An upgraded charge attack's name, EN or JP: its base's with + or ++.
+        UPGRADE_MARK = /\s*[+＋]{1,2}\z/
+        # A wiki note after a charge attack's name, saying which uncap teaches it
+        # (最終上限解放で習得, 限界超越後に習得); not part of the name.
+        UNLOCK_NOTE = /\s*[(（][^()（）]*習得[)）]/
+        TRANSCENDENCE_NOTE = /限界超越/
 
         # The slice of the page a row reads, in the shape JpWikiSkillParser expects.
         Page = Struct.new(:wiki_raw_jp)
@@ -38,7 +44,7 @@ module Granblue
             when 'ability'
               localize_slot(slot, ability_groups[slot[:attrs][:position] - 1])
             when 'ougi'
-              slot[:versions].each_with_index { |version, index| set_jp(version, jp[:ougi][index]) }
+              localize_ougi(slot[:versions], jp[:ougi])
             when 'support'
               entry = jp[:support][slot[:attrs][:position] - 1]
               slot[:versions].each { |version| set_jp(version, entry) }
@@ -111,6 +117,56 @@ module Granblue
           bases = groups.first(abilities.size).map(&:dup)
           varied.zip(extra) { |slot, group| bases[slot[:attrs][:position] - 1].concat(group) }
           bases
+        end
+
+        # The EN side has a version for each upgrade of a charge attack (Ars Magna, Ars
+        # Magna ++). A JP page usually covers them in one row, and sometimes gives the
+        # upgrade its own, so charge attacks are matched first and then their versions: one
+        # without its own row takes the row before it. A charge attack the page doesn't list
+        # yet gets no text.
+        def localize_ougi(versions, rows)
+          groups = in_unlock_order(rows).map { |row| row.merge(name_jp: row[:name_jp].to_s.gsub(UNLOCK_NOTE, '')) }
+                                        .group_by { |row| row[:name_jp].sub(UPGRADE_MARK, '') }.values
+          ougi_runs(versions, groups.size).zip(groups) do |run, group|
+            next if group.nil?
+
+            run.each_with_index { |version, index| set_jp(version, group[index] || group.last) }
+          end
+        end
+
+        # Versions grouped by charge attack. Two versions of exactly the same name are one
+        # charge attack only when that makes the groups match the page's; otherwise they may
+        # be two forms that the page lists apart.
+        def ougi_runs(versions, group_count)
+          runs = versions.each_with_object([]) do |version, found|
+            base = found.find { |run| ougi_name(run.first) == ougi_name(version) } if upgrade?(version)
+            base ? base << version : found << [version]
+          end
+          return runs if runs.size == group_count
+
+          merged = runs.group_by { |run| ougi_name(run.first) }.values.map(&:flatten)
+          merged.size == group_count ? merged : runs
+        end
+
+        def upgrade?(version)
+          version[:attrs][:name_en].to_s.match?(UPGRADE_MARK)
+        end
+
+        def ougi_name(version)
+          version[:attrs][:name_en].to_s.sub(UPGRADE_MARK, '')
+        end
+
+        # The EN side lists every base charge attack before the ones an uncap teaches; a page
+        # with two stances lists each stance's in turn (Yuisis).
+        def in_unlock_order(rows)
+          rows.each_with_index.sort_by { |row, index| [unlock_rank(row[:name_jp].to_s), index] }.map(&:first)
+        end
+
+        def unlock_rank(name)
+          note = name[UNLOCK_NOTE]
+          return 0 if note.nil?
+
+          note.match?(TRANSCENDENCE_NOTE) ? 2 : 1
         end
 
         def localize_slot(slot, group)

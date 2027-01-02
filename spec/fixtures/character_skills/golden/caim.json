@@ -1366,7 +1366,7 @@
         },
         {
           "name_en": "Golden Twilight",
-          "name_jp": "ゴールデントワイライト(最終上限解放で習得)",
+          "name_jp": "ゴールデントワイライト",
           "description_en": "500% Earth damage to a foe (Damage cap: ~2,020,000).\nCaim's third skill resets to Blank Face.\nEnd cooldown for Blank Face.\nRandomly raise one of Spade, Heart, Diamond, or Club rank by 1 for all Earth allies.",
           "description_jp": "土属性ダメージ(特大)/自分の3番目のアビリティがブランクフェイスに変化/土属性キャラのスートランクいずれか1つが1上昇(最大4)",
           "variant_role": "uncap_upgrade",
