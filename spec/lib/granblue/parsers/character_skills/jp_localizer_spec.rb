@@ -42,6 +42,29 @@ RSpec.describe Granblue::Parsers::CharacterSkills::JpLocalizer do
     expect(slots[0][:versions][0][:attrs][:name_jp]).to eq('既存')
   end
 
+  describe 'support skills' do
+    def names(levels, rows)
+      jp[:support] = rows.map { |name, level| { name_jp: name, effect_jp: name, unlock_level: level } }
+      slots = levels.each_with_index.map do |level, index|
+        { attrs: { kind: 'support', position: index + 1 }, versions: [{ attrs: { variant_role: 'base', unlock_level: level } }] }
+      end
+      described_class.new(character).apply(slots)
+      slots.map { |slot| slot[:versions].first[:attrs][:name_jp] }
+    end
+
+    it "skips a skill the page doesn't list yet (Katzelia)" do
+      expect(names([1, 90, 1, 1], [['亡命', nil], ['審判', nil], ['皇帝', nil]])).to eq(['亡命', nil, '審判', '皇帝'])
+    end
+
+    it 'matches by position when the levels do not explain the missing row' do
+      expect(names([1, 1, 1], [['一', nil], ['二', nil]])).to eq(['一', '二', nil])
+    end
+
+    it 'matches by position when the page lists every skill, whatever its levels' do
+      expect(names([1, 95], [['一', nil], ['二', nil]])).to eq(%w[一 二])
+    end
+  end
+
   describe 'charge attacks' do
     def names(versions, rows)
       jp[:ougi] = rows.map { |name| { name_jp: name, effect_jp: "#{name}効果" } }
