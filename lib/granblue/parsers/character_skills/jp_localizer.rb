@@ -38,6 +38,7 @@ module Granblue
 
           jp = JpWikiSkillParser.new(page).parse
           ability_groups = attach_trailing_variants(group_jp_abilities(jp[:abilities]), slots)
+          support_rows = support_rows_by_position(slots, jp[:support])
 
           slots.each do |slot|
             case slot[:attrs][:kind]
@@ -46,7 +47,7 @@ module Granblue
             when 'ougi'
               localize_ougi(slot[:versions], jp[:ougi])
             when 'support'
-              entry = jp[:support][slot[:attrs][:position] - 1]
+              entry = support_rows[slot[:attrs][:position]]
               slot[:versions].each { |version| set_jp(version, entry) }
             end
           end
@@ -102,6 +103,26 @@ module Granblue
               groups.last << entry
             end
           end
+        end
+
+        # → { support position => JP row }, in order. A page that hasn't caught up can leave out
+        # a skill in the middle (Katzelia's second, learned at Lv90), which would give every
+        # later skill the next one's text. When it has fewer rows than there are skills, the
+        # skills learned at a level no row has are skipped, if that makes the counts match.
+        def support_rows_by_position(slots, rows)
+          supports = slots.select { |slot| slot[:attrs][:kind] == 'support' }.sort_by { |slot| slot[:attrs][:position] }
+          if rows.size < supports.size
+            levels = rows.map { |row| row[:unlock_level].to_i }
+            listed = supports.select { |slot| levels.include?(support_level(slot)) }
+            supports = listed if listed.size == rows.size
+          end
+          supports.map { |slot| slot[:attrs][:position] }.zip(rows).to_h
+        end
+
+        # The level that teaches a support skill; 0 from the start (EN obtained=1, JP 初期).
+        def support_level(slot)
+          level = slot[:versions].first[:attrs][:unlock_level].to_i
+          level <= 1 ? 0 : level
         end
 
         # Some pages list every base ability first and their transforms after
